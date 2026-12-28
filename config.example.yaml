@@ -29,6 +29,7 @@ accounts:
     handle: "@nightshift.stories"
     areas: [horror, mystery, scifi]
     styles: [slowburn, rules, livetexts, classic]
+    blend: 0.5                      # half the stories fuse two invented ideas into a new one
     niche: "short first-person thrillers and creepy night-shift stories with a twist"
     voice: am_michael
     palette: ember                  # ember, ocean, candy or lime
@@ -44,6 +45,7 @@ accounts:
     handle: "@petty.texts"
     areas: [revenge, family, dating, work]
     styles: [texts, rapidfire, verdict, wrongnumber]
+    blend: 0.5
     niche: "funny petty revenge and family drama told with comic timing"
     voice: af_heart
     second_voice: am_puck           # the other person in chat videos

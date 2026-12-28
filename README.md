@@ -56,6 +56,12 @@ Give each account a list of `areas` (what stories are about) and `styles` (how t
 they look). `config.example.yaml` lists the built-in ones and shows how to add your own. Every style
 is either `narrated` or `chat`, and can set its own background, pace and caption size.
 
+Set `blend` on an account to the share of its stories that should fuse two unrelated invented ideas
+into one new story: `0.5` is half, `1` is all of them. The team picks the pairs, and results are kept
+separately so you can see whether blended stories do better. The viral expert also names any known
+story, film or joke a draft is too close to and sends it back. That relies on what the model knows, so
+it is a filter and not a guarantee.
+
 ## Install
 
 You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html).

@@ -16,6 +16,7 @@ from .board import Board
 from .config import Account, Config, ConfigError
 from .instagram import Instagram, InstagramError, Uncertain
 from .store import Store
+from .styles import AREAS
 from .team import Team, TurnedDown
 
 # A slot missed by more than this (computer asleep, for example) is skipped, not posted late.
@@ -108,12 +109,20 @@ class Pipeline:
         ):
             idea_id, idea = None, self._next_in_turn(account)
         style = account.styles[idea["style"]]
+        idea.setdefault("blend", [])  # plans made before blending existed
 
         brief = account.niche
         if idea["area"]:
             brief += f"\nThis one is about: {account.areas[idea['area']]}"
         if style.writing:
             brief += f"\nStyle: {style.writing}"
+        if idea["blend"]:
+            brief += (
+                "\nFuse these two ideas into one story that has not been told before:"
+                f"\n1. {idea['blend'][0]}\n2. {idea['blend'][1]}\n"
+                "Do not tell one after the other. They must collide in the middle, and the ending "
+                "must only work because both are there."
+            )
         if idea.get("premise"):
             brief += f"\nPremise: {idea['premise']}\nTitle to start from: {idea['hook']}"
             brief += f"\nWhy people would share it: {idea['why']}"
@@ -132,7 +141,7 @@ class Pipeline:
                 if idea_id is not None:
                     self.board.use_idea(idea_id, 0)  # move on to the next idea next time
                 raise
-        story.area, story.style = idea["area"], idea["style"]
+        story.area, story.style, story.blend = idea["area"], idea["style"], idea["blend"]
         return idea_id, story, talk
 
     def _next_in_turn(self, account: Account) -> dict:
@@ -140,7 +149,15 @@ class Pipeline:
         styles, areas = list(account.styles), list(account.areas) or [""]
         # Shift by one each round, so every area meets every style.
         area = areas[(made + made // len(styles)) % len(areas)]
-        return {"style": styles[made % len(styles)], "area": area}
+        blend = []
+        if int((made + 1) * account.blend) > int(made * account.blend):
+            topics = account.areas if len(account.areas) > 1 else {**account.areas, **AREAS}
+            other = [name for name in topics if name != area]
+            second = topics[other[made % len(other)]]
+            blend = [
+                f"an idea you invent about {t}" for t in (topics.get(area, account.niche), second)
+            ]
+        return {"style": styles[made % len(styles)], "area": area, "blend": blend}
 
     # --- Publishing ---
 

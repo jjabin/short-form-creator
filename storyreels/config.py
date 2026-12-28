@@ -36,6 +36,7 @@ class Account:
     caption_words: int = 3
     areas: dict[str, str] = field(default_factory=dict)
     styles: dict[str, Style] = field(default_factory=dict)
+    blend: float = 0.0  # share of stories made by fusing two ideas, from 0 to 1
     approval: str = "manual"
     ai_label: bool = True
     backgrounds: Path | None = None
@@ -172,6 +173,10 @@ def _account(name: str, raw: dict, base: Path, areas: dict, styles: dict) -> Acc
         account.styles = {plain[f]: styles[plain[f]] for f in account.formats}
     if account.scene not in SCENES:
         raise ConfigError(f"{name}: scene must be one of {', '.join(SCENES)}")
+    if isinstance(account.blend, bool) or not isinstance(account.blend, (int, float)):
+        raise ConfigError(f"{name}: blend must be a number from 0 to 1")
+    if not 0 <= account.blend <= 1:
+        raise ConfigError(f"{name}: blend must be a number from 0 to 1")
     if account.schedule not in ("fixed", "team"):
         raise ConfigError(f"{name}: schedule must be fixed or team")
     if account.palette not in PALETTES:
