@@ -14,13 +14,21 @@ CAPTION_LIMIT = 2200
 HASHTAG_LIMIT = 5  # Instagram's own limit since December 2025
 
 
+# Who can speak in each format. An animated clip is made from a recording, never written.
+SPEAKERS = {
+    "narrated": ("narrator",),
+    "chat": ("me", "them"),
+    "animated": ("a", "b", "c", "d"),
+}
+
+
 class StoryError(Exception):
     pass
 
 
 @dataclass
 class Line:
-    speaker: str  # "narrator", or "me" / "them" in a chat
+    speaker: str  # "narrator", "me" / "them" in a chat, or a cast id in an animated clip
     text: str
 
 
@@ -56,9 +64,9 @@ def parse(raw: dict, check_length: bool = True) -> Story:
     if not isinstance(raw, dict):
         raise StoryError("the story is not a JSON object")
     fmt = raw.get("format")
-    if fmt not in ("narrated", "chat"):
+    if fmt not in SPEAKERS:
         raise StoryError("format must be narrated or chat")
-    speakers = ("narrator",) if fmt == "narrated" else ("me", "them")
+    speakers = SPEAKERS[fmt]
 
     lines = []
     for item in raw.get("lines") or []:
@@ -73,7 +81,7 @@ def parse(raw: dict, check_length: bool = True) -> Story:
     title = _clean(raw.get("title"))
     if not title or len(title) > 90:
         raise StoryError("title must be 1 to 90 characters")
-    if len(lines) < 3:
+    if len(lines) < (1 if fmt == "animated" else 3):
         raise StoryError("the story needs at least 3 lines")
     words = sum(len(line.text.split()) for line in lines)
     if check_length and not MIN_WORDS <= words <= MAX_WORDS:

@@ -424,8 +424,9 @@ function scriptLine(lineId, index) {
       onclick: () => { select(lineId); seek(S.lines[index].start); }}),
     area,
     P.format === "chat" && !title ? el("span", {className: "who"}, row.speaker === "me" ? "Me" : P.contact) : null,
+    animated() && !title && P.recording.cast.length > 1 ? el("span", {className: "who"}, personName(row.speaker)) : null,
     el("div", {className: "tools"},
-      tool("Add line", "Add a line after this one", () => addLine(lineId)),
+      animated() ? null : tool("Add line", "Add a line after this one", () => addLine(lineId)),
       title ? null : tool("Up", "Move up", () => moveLine(lineId, -1)),
       title ? null : tool("Down", "Move down", () => moveLine(lineId, 1)),
       title ? null : tool("Delete", "Delete this line", () => removeLine(lineId))));
@@ -443,14 +444,25 @@ function addLine(after) {
   const area = $("script").children[P.lines.indexOf(line(made))].querySelector("textarea");
   area.focus(); area.select();
 }
+const animated = () => P.format === "animated";
+const personName = who => `Person ${P.recording.cast.findIndex(p => p.id === who) + 1}`;
+/** Share a line's part of the recording between its two halves. */
+function splitClip(row, left, right) {
+  const count = text => text.split(/\s+/).length, all = row.words.length;
+  if (all < 2) return null;
+  const at = clamp(Math.round(count(left) / (count(left) + count(right)) * all), 1, all - 1), cut = row.words[at][1];
+  return [{clip: [row.clip[0], cut], words: row.words.slice(0, at)}, {clip: [cut, row.clip[1]], words: row.words.slice(at)}];
+}
 function splitLine(lineId, left, right) {
+  const halves = animated() ? splitClip(line(lineId), left, right) : [{}, {}];
+  if (!halves) { note("This line is too short to split.", true); return; }
   clearTimeout(typing?.timer); typing = null;
   const made = fresh("l");
   document.activeElement.blur(); selected = made;
   change(p => {
     const at = p.lines.findIndex(l => l.id === lineId), first = p.lines[at];
-    p.lines.splice(at + 1, 0, {...first, id: made, text: right, say: ""});
-    Object.assign(first, {text: left, say: "", pause: 0.2});
+    p.lines.splice(at + 1, 0, {...first, id: made, text: right, say: "", ...halves[1]});
+    Object.assign(first, {text: left, say: "", pause: animated() ? 0 : 0.2, ...halves[0]});
   });
 }
 function moveLine(lineId, by) {
@@ -530,6 +542,20 @@ const voiceName = v => {
 };
 const voices = () => S.choices.voices.map(v => [v, voiceName(v)]);
 
+const SETS = {standup: "On stage", podcast: "In the studio"};
+const capital = text => text[0].toUpperCase() + text.slice(1);
+const named = names => names.map(name => [name, capital(name)]);
+
+/** How each person in an animated clip looks. */
+const castPanel = () => P.recording.cast.flatMap((person, i) => {
+  const make = maker(p => p.recording.cast[i]), looks = S.choices.looks;
+  return [el("h3", {textContent: P.recording.cast.length > 1 ? personName(person.id) : "The comedian"}),
+    make.choose("Hair", "hair", named(looks.hair)), make.color("Hair color", "hair_color"),
+    make.color("Skin", "skin"), make.choose("Beard", "beard", named(looks.beards)),
+    make.choose("Glasses", "glasses", named(looks.glasses)), make.choose("Clothes", "top", named(looks.clothes)),
+    make.color("Clothes color", "top_color"), make.choose("Build", "build", named(looks.builds))];
+});
+
 function renderPanel() {
   const panel = $("panel"), active = document.activeElement;
   // Rebuilding under someone's cursor would throw them out of the field they are using.
@@ -544,6 +570,22 @@ const PANELS = {
     const row = line(selected);
     if (row) {
       const make = maker(p => p.lines.find(l => l.id === selected)), title = row.speaker === "title";
+      if (animated() && title) return [el("h3", {textContent: "Title"}),
+        el("p", {className: "soft", style: {margin: 0}}, "Shown over the first seconds. It is not spoken.")];
+      if (animated()) return [
+        el("h3", {textContent: `Line ${P.lines.indexOf(row)}`}),
+        P.recording.cast.length > 1 ? make.choose("Who says it", "speaker", P.recording.cast.map(p => [p.id, personName(p.id)])) : null,
+        make.choose("Where", "shot.place", [["", SETS[P.recording.set]], ...named(S.choices.looks.places)]),
+        make.choose("Their mood", "shot.mood", named(S.choices.looks.moods)),
+        ...(row.shot.place ? [
+          make.choose("Holding", "shot.prop", [["", "Nothing"], ...named(S.choices.looks.props)]),
+          make.choose("Who else is there", "shot.other", [["", "Nobody"], ...named(S.choices.looks.others)]),
+          row.shot.other ? make.choose("Whose lips move", "shot.voice", [["self", "The person talking"], ["other", capital(row.shot.other)]]) : null,
+        ] : []),
+        make.slider("Pause after", "pause", 0, 3, 0.05, seconds),
+        el("p", {className: "soft", style: {margin: 0}},
+          "Changing the words only changes the captions. Deleting a line cuts it out of the sound. Press Enter inside a line to split it in two."),
+      ];
       return [
         el("h3", {textContent: title ? "Title" : `Line ${P.lines.indexOf(row)}`}),
         P.format === "chat" && !title ? make.choose("Sent by", "speaker", [["me", "Me"], ["them", P.contact]]) : null,
@@ -572,7 +614,7 @@ const PANELS = {
   },
   style() {
     const make = maker(p => p), palette = P.look.palette;
-    const words = P.format === "narrated";
+    const words = P.format !== "chat", cartoon = animated();
     return [
       el("h3", {textContent: "Colors"}),
       el("div", {className: "swatches"}, ...Object.entries(S.choices.palettes).map(([name, colors]) =>
@@ -585,9 +627,11 @@ const PANELS = {
         make.slider("Words at a time", "captions.words", 1, 6, 1),
         make.color("Spoken word", "captions.color", S.choices.palettes[palette][2]),
         make.check("Capital letters", "captions.upper")] : []),
-      el("h3", {textContent: "Background"}),
-      make.choose("Plays behind", "look.background", [...plain(S.choices.scenes), ...plain(S.choices.clips)]),
-      el("div", {className: "pair"},
+      ...(cartoon ? castPanel() : []),
+      el("h3", {textContent: cartoon ? "Picture" : "Background"}),
+      cartoon ? make.choose("The set", "recording.set", Object.entries(SETS))
+        : make.choose("Plays behind", "look.background", [...plain(S.choices.scenes), ...plain(S.choices.clips)]),
+      cartoon ? make.words("Credit shown on screen", "recording.credit") : el("div", {className: "pair"},
         el("button", {textContent: "Add a clip", onclick: () => pick("video/*,.mkv", name => change(p => p.look.background = name))}),
         S.choices.scenes.includes(P.look.background) ? el("button", {textContent: "Shuffle",
           onclick: () => change(p => p.look.seed = Math.floor(Math.random() * 1e9))}) : null),
@@ -603,10 +647,10 @@ const PANELS = {
   sound() {
     const make = maker(p => p);
     return [
-      el("h3", {textContent: "Voice"}),
-      make.choose(P.format === "chat" ? "My voice" : "Narrator", "voices.narrator", voices()),
+      el("h3", {textContent: animated() ? "Recording" : "Voice"}),
+      animated() ? null : make.choose(P.format === "chat" ? "My voice" : "Narrator", "voices.narrator", voices()),
       P.format === "chat" ? make.choose(`${P.contact}'s voice`, "voices.them", voices()) : null,
-      make.slider("Speed", "speed", 0.7, 1.6, 0.02, speedName),
+      animated() ? null : make.slider("Speed", "speed", 0.7, 1.6, 0.02, speedName),
       make.slider("Volume", "sound.voice_volume", 0, 2, 0.05, percent),
       el("h3", {textContent: "Music"}),
       make.choose("Track", "sound.music", [["", "None"], ...plain(S.choices.music)]),
@@ -851,7 +895,7 @@ function under(x, y) {
       return {find: p => p.items.find(i => i.id === it.id), id: it.id, across: true};
   }
   if (P.card.show && time < S.lines[0].end) return Math.abs(y - P.card.y) < 260 ? {find: p => p.card} : null;
-  if (P.format === "narrated" && P.captions.show && Math.abs(y - P.captions.y) < P.captions.size)
+  if (P.format !== "chat" && P.captions.show && Math.abs(y - P.captions.y) < P.captions.size)
     return {find: p => p.captions};
   return null;
 }

@@ -19,13 +19,26 @@ from . import background, overlay, sounds
 from .background import FPS, H, W
 from .edit import IMAGE_SUFFIXES, Library, to_rgb
 from .scenes import SCENES
-from .voice import RATE, Cue, Spoken, speak
+from .voice import RATE, Cue, Spoken, Word, relabel, speak
+
+TITLE_SECONDS = 2.8  # how long an animated clip shows its title
 
 
 class Timeline:
     """The spoken lines with their times, and where every item falls."""
 
-    def __init__(self, project: dict, narrator):
+    def __init__(self, project: dict, narrator, library: Library):
+        self.laughs: list[tuple[float, float, float]] = []
+        if project["format"] == "animated":
+            self._play(project, library)
+        else:
+            self._speak(project, narrator)
+        self.seconds = len(self.samples) / RATE
+        self.starts = {
+            line["id"]: spoken.start for line, spoken in zip(project["lines"], self.spoken)
+        }
+
+    def _speak(self, project: dict, narrator) -> None:
         voices = project["voices"]
         cues = [
             Cue(
@@ -40,10 +53,41 @@ class Timeline:
             for line in project["lines"]
         ]
         self.samples, self.spoken = speak(cues, project["format"] == "chat", narrator)
-        self.seconds = len(self.samples) / RATE
-        self.starts = {
-            line["id"]: spoken.start for line, spoken in zip(project["lines"], self.spoken)
-        }
+
+    def _play(self, project: dict, library: Library) -> None:
+        """Lay the parts of a recording end to end, and find its words and laughs again there."""
+        title, *lines = project["lines"]
+        path = library.path(project["recording"]["file"])
+        source = _decode(path, path.stat().st_mtime)
+        self.spoken = [Spoken("title", title["text"], 0.0, TITLE_SECONDS, [])]
+        parts, count = [], 0
+        for i, line in enumerate(lines):
+            first, last = (min(round(at * RATE), len(source)) for at in line["clip"])
+            part, shift = source[first:last].copy(), count / RATE - first / RATE
+            # A cut in the middle of a sound clicks, so soften the edges that are not continuous.
+            fade = min(RATE // 125, len(part) // 2)
+            ramp = np.linspace(0, 1, fade, dtype=np.float32)
+            if not i or lines[i - 1]["clip"][1] != line["clip"][0] or lines[i - 1]["pause"]:
+                part[:fade] *= ramp
+            if i + 1 == len(lines) or lines[i + 1]["clip"][0] != line["clip"][1] or line["pause"]:
+                part[len(part) - fade :] *= ramp[::-1]
+            heard = [Word(text, a + shift, b + shift) for text, a, b in line["words"]]
+            if " ".join(word.text for word in heard) != line["text"]:
+                heard = relabel(heard, line["text"])
+            start, end = count / RATE, (count + len(part)) / RATE
+            self.spoken.append(Spoken(line["speaker"], line["text"], start, end, heard))
+            for a, b, strength in project["recording"]["laughs"]:
+                a, b = max(a + shift, start), min(b + shift, end)
+                if b <= a:
+                    continue
+                before = self.laughs[-1] if self.laughs else (0, -1, 0)
+                if a - before[1] < 0.02 and before[2] == strength:  # one laugh across two lines
+                    a = self.laughs.pop()[0]
+                self.laughs.append((a, b, strength))
+            silence = np.zeros(round(line["pause"] * RATE), np.float32)
+            parts += [part, silence]
+            count += len(part) + len(silence)
+        self.samples = np.concatenate(parts)
 
     def span(self, item: dict) -> tuple[float, float]:
         start = min(max(0.0, self.starts[item["line"]] + item["offset"]), self.seconds)
@@ -167,7 +211,11 @@ class Picture:
     def __init__(self, project: dict, timeline: Timeline, library: Library):
         look = project["look"]
         self.look, self.timeline = look, timeline
-        if look["background"] in SCENES:
+        if project["format"] == "animated":
+            from .stage import Stage  # needs a package that the other formats do not
+
+            self.source = Stage(project, timeline)
+        elif look["background"] in SCENES:
             self.source = SCENES[look["background"]](look["palette"], look["seed"])
         else:
             self.source = background.Clip(library.path(look["background"]))
@@ -201,9 +249,10 @@ class Picture:
         if project["format"] == "chat":
             layers.append(overlay.Chat(project["contact"], spoken, colors[0]))
         elif style["show"]:
+            untitled = card["show"] or project["format"] == "animated"
             layers.append(
                 overlay.Captions(
-                    spoken[1:] if card["show"] else spoken,
+                    spoken[1:] if untitled else spoken,
                     to_rgb(style["color"]) if style["color"] else colors[2],
                     style["y"],
                     style["size"],
@@ -211,7 +260,15 @@ class Picture:
                     style["upper"],
                 )
             )
-        if card["show"]:
+        if project["format"] == "animated":
+            credit = project["recording"]["credit"]
+            if credit:
+                layers.append(overlay.Credit(credit))
+            if card["show"]:
+                title = project["lines"][0]["text"]
+                place = (W // 2, card["y"], 66, (255, 255, 255), True)
+                layers.append(overlay.Sticker(title, -1, TITLE_SECONDS, *place))
+        elif card["show"]:
             layers.append(overlay.HookCard(spoken[0], project["handle"], colors[0], card["y"]))
         return layers
 
@@ -268,7 +325,7 @@ def export(
     progress: Callable[[float], None] = lambda done: None,
 ) -> float:
     """Write the finished video to `output`. Returns its length in seconds."""
-    timeline = Timeline(project, narrator)
+    timeline = Timeline(project, narrator, library)
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(f"{output.stem}.part.mp4")
     total = round(timeline.seconds * FPS)

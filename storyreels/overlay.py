@@ -238,6 +238,23 @@ class Sticker:
             blend(frame, image, self.x - w // 2, self.y - h // 2, min(1, (self.end - t) / 0.12))
 
 
+class Credit:
+    """Whose recording it is, small and always there."""
+
+    def __init__(self, text: str):
+        face, pad = font("SemiBold", 32), 20
+        width = int(face.getlength(text)) + 2 * pad
+        image = Image.new("RGBA", (width, 56), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        shadow = {"stroke_width": 4, "stroke_fill": (8, 8, 12, 255)}
+        draw.text((width / 2, 28), text, (255, 255, 255, 255), face, "mm", **shadow)
+        self.image = np.asarray(image)
+
+    def draw(self, frame: np.ndarray, _t: float) -> None:
+        height, width = self.image.shape[:2]
+        blend(frame, self.image, (W - width) // 2, SAFE_BOTTOM + 14 - height // 2, 0.9)
+
+
 class Progress:
     """A thin bar along the top that fills as the story plays."""
 

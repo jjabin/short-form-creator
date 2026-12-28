@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import cv2
 
-from . import background, compose, edit, overlay, voice
+from . import background, compose, edit, looks, overlay, voice
 from . import story as stories
 from .config import PALETTES, SCENES, Config, ConfigError
 from .edit import EditError, Library
@@ -42,7 +42,7 @@ class Session:
         self.studio, self.post_id = studio, post["id"]
         self.library = studio.library(post["account"])
         self.project, self.exported = project, exported
-        self.timeline = compose.Timeline(project, studio.narrator)
+        self.timeline = compose.Timeline(project, studio.narrator, self.library)
         self.picture: compose.Picture | None = None
         self.lock = threading.RLock()
         self.sound_lock = threading.Lock()
@@ -52,7 +52,7 @@ class Session:
         with self.lock:
             timeline = self.timeline
             if self._sound_parts(project) != self._sound_parts(self.project):
-                timeline = compose.Timeline(project, self.studio.narrator)
+                timeline = compose.Timeline(project, self.studio.narrator, self.library)
             picture = compose.Picture(project, timeline, self.library)
             if self.picture:
                 self.picture.close()
@@ -72,9 +72,10 @@ class Session:
             project["voices"],
             project["speed"],
             project["format"],
-            project["lines"],
+            [{key: line[key] for key in line if key != "shot"} for line in project["lines"]],
             project["sound"],
             [item for item in project["items"] if item["kind"] == "sound"],
+            project.get("recording", {}).get("file"),
         ]
 
     def sound_key(self) -> str:
@@ -103,10 +104,25 @@ class Session:
                     "voices": voice.voice_names(),
                     "sounds": SOUNDS,
                     "scenes": SCENES,
+                    "looks": {
+                        "places": looks.PLACES,
+                        "moods": looks.MOODS,
+                        "props": looks.PROPS,
+                        "others": looks.OTHERS,
+                        "hair": looks.HAIR,
+                        "beards": looks.BEARDS,
+                        "glasses": looks.GLASSES,
+                        "clothes": looks.CLOTHES,
+                        "builds": looks.BUILDS,
+                    },
                     "hashtags": stories.HASHTAG_LIMIT,
                     "clips": names(background.VIDEO_SUFFIXES),
                     "pictures": names(edit.IMAGE_SUFFIXES),
-                    "music": names(edit.MUSIC_SUFFIXES),
+                    "music": [
+                        name
+                        for name in names(edit.MUSIC_SUFFIXES)
+                        if not name.startswith(edit.RECORDING)
+                    ],
                 },
                 "boxes": self._picture().boxes,
                 "safe": [overlay.SAFE_TOP, overlay.SAFE_BOTTOM],

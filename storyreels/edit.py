@@ -14,16 +14,17 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-from . import background
+from . import background, looks
 from .config import PALETTES, SCENES, Account
 from .overlay import CAPTION_Y
 from .sounds import SOUNDS
-from .story import HASHTAG_LIMIT, Line, Story, _clean
+from .story import HASHTAG_LIMIT, SPEAKERS, Line, Story, _clean
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MUSIC_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg"}
 MAX_LINES, MAX_ITEMS = 80, 60
 TITLE = "title"
+RECORDING = "animated-clip-"  # how the sound of an animated clip is named in the media folder
 
 
 class EditError(ValueError):
@@ -170,7 +171,7 @@ def _part(raw: dict, name: str) -> dict:
 
 
 def _clean_lines(raw: object, fmt: str) -> list[dict]:
-    speakers = ("narrator",) if fmt == "narrated" else ("me", "them")
+    speakers = SPEAKERS[fmt]
     lines, seen = [], set()
     if not isinstance(raw, list) or not all(isinstance(line, dict) for line in raw):
         raise EditError("lines must be a list of objects")
@@ -201,9 +202,91 @@ def _clean_lines(raw: object, fmt: str) -> list[dict]:
                 "pause": _number(line.get("pause"), 0.4 if first else 0.2, 0, 5),
             }
         )
+        if fmt == "animated":
+            lines[-1] |= {"say": "", "voice": "", "speed": 0}
+            lines[-1]["pause"] = 0 if first else _number(line.get("pause"), 0, 0, 5)
+            if not first:
+                lines[-1] |= _clean_clip(line, index)
     if len(lines) < 2:
         raise EditError("the video needs a title and at least one line")
     return lines
+
+
+def _choice(value: object, options: tuple[str, ...], what: str) -> str:
+    if value not in options:
+        raise EditError(f"{what} must be one of {', '.join(o or 'nothing' for o in options)}")
+    return value
+
+
+def _clean_clip(line: dict, index: int) -> dict:
+    """The part of the recording a line plays, and how it is acted out."""
+    clip = line.get("clip")
+    if not isinstance(clip, list) or len(clip) != 2:
+        raise EditError(f"line {index} has no part of the recording; lines cannot be added here")
+    start, end = (_number(at, 0, 0, 3600) for at in clip)
+    if end - start < 0.05:
+        raise EditError(f"line {index} plays nothing of the recording")
+    heard = []
+    for word in line.get("words") or []:
+        if not isinstance(word, list) or len(word) != 3:
+            raise EditError(f"the words of line {index} need a text, a start and an end")
+        heard.append([str(word[0])[:40], *(_number(at, 0, 0, 3600) for at in word[1:])])
+    shot = _part(line, "shot")
+    other = _choice(shot.get("other") or "", ("", *looks.OTHERS), "the other character")
+    return {
+        "clip": [start, end],
+        "words": heard,
+        "shot": {
+            "place": _choice(shot.get("place") or "", ("", *looks.PLACES), "the place"),
+            "other": other,
+            "voice": _choice(shot.get("voice") or "self", ("self", "other"), "voice")
+            if other
+            else "self",
+            "mood": _choice(shot.get("mood") or "neutral", looks.MOODS, "the mood"),
+            "prop": _choice(shot.get("prop") or "", ("", *looks.PROPS), "the prop"),
+        },
+    }
+
+
+def _clean_recording(raw: dict, library: Library, lines: list[dict]) -> dict:
+    name = str(raw.get("file") or "")
+    if not library.has(name, MUSIC_SUFFIXES):
+        raise EditError(f"the recording {name!r} is missing")
+    cast = raw.get("cast")
+    if not isinstance(cast, list) or not all(isinstance(person, dict) for person in cast):
+        raise EditError("the cast must be a list of objects")
+    people = []
+    for person in cast:
+        people.append(
+            {
+                "id": _choice(person.get("id"), SPEAKERS["animated"], "a cast id"),
+                "skin": _color(person.get("skin"), looks.SKINS[0]),
+                "hair": _choice(person.get("hair"), looks.HAIR, "hair"),
+                "hair_color": _color(person.get("hair_color"), looks.HAIR_COLORS[0]),
+                "beard": _choice(person.get("beard"), looks.BEARDS, "beard"),
+                "glasses": _choice(person.get("glasses"), looks.GLASSES, "glasses"),
+                "top": _choice(person.get("top"), looks.CLOTHES, "clothes"),
+                "top_color": _color(person.get("top_color"), looks.TOPS[0]),
+                "build": _choice(person.get("build"), looks.BUILDS, "build"),
+            }
+        )
+    ids = [person["id"] for person in people]
+    if len(set(ids)) != len(ids) or {line["speaker"] for line in lines[1:]} - set(ids):
+        raise EditError("everyone who speaks needs one place in the cast")
+    laughs = []
+    for laugh in raw.get("laughs") or []:
+        if not isinstance(laugh, list) or len(laugh) != 3:
+            raise EditError("a laugh needs a start, an end and a strength")
+        start, end, strength = laugh
+        laughs.append([_number(start, 0, 0, 3600), _number(end, 0, 0, 3600)])
+        laughs[-1].append(_number(strength, 0.5, 0, 1))
+    return {
+        "file": name,
+        "set": _choice(raw.get("set"), looks.SETS, "the set"),
+        "credit": _clean(raw.get("credit"))[:60],
+        "cast": people,
+        "laughs": laughs,
+    }
 
 
 def _clean_item(item: object, line_ids: set[str], library: Library, palette: str) -> dict:
@@ -255,8 +338,8 @@ def clean(raw: object, library: Library) -> dict:
     if not isinstance(raw, dict):
         raise EditError("the project is not an object")
     fmt = raw.get("format")
-    if fmt not in ("narrated", "chat"):
-        raise EditError("format must be narrated or chat")
+    if fmt not in SPEAKERS:
+        raise EditError(f"format must be one of {', '.join(SPEAKERS)}")
     lines = _clean_lines(raw.get("lines"), fmt)
     look, captions, card, sound, voices, post = (
         _part(raw, name) for name in ("look", "captions", "card", "sound", "voices", "post")
@@ -279,7 +362,10 @@ def clean(raw: object, library: Library) -> dict:
     tags = [tag for tag in (re.sub(r"\W", "", str(tag)) for tag in tags) if tag]
     ids = {line["id"] for line in lines}
     account = library.account
-    return {
+    recording = {}
+    if fmt == "animated":
+        recording = {"recording": _clean_recording(_part(raw, "recording"), library, lines)}
+    return recording | {
         "format": fmt,
         "area": str(raw.get("area") or ""),
         "style": str(raw.get("style") or ""),
@@ -327,7 +413,7 @@ def clean(raw: object, library: Library) -> dict:
 
 # --- Changes ------------------------------------------------------------------------------------
 
-SETTINGS = ("voices", "captions", "card", "look", "sound", "post")
+SETTINGS = ("voices", "captions", "card", "look", "sound", "post", "recording")
 TOP_SETTINGS = ("speed", "contact", "handle")
 
 
@@ -366,7 +452,7 @@ def _apply(project: dict, op: dict) -> None:
         group, _, name = path.partition(".")
         if path in TOP_SETTINGS:
             project[path] = value
-        elif group in SETTINGS and name in project[group]:
+        elif group in SETTINGS and name in project.get(group, {}):
             project[group][name] = value
         else:
             raise EditError(f"there is no setting {path!r}")
@@ -416,7 +502,8 @@ def polish(project: dict) -> None:
     wanted = [(lines[1]["id"], "whoosh", -0.15, 0.45)]
     if len(lines) > 3:
         # The last line is the payoff, so it gets a beat of silence and then a hit.
-        lines[-2]["pause"] = max(lines[-2]["pause"], 0.55)
+        if project["format"] != "animated":  # a comedian's own timing is better left alone
+            lines[-2]["pause"] = max(lines[-2]["pause"], 0.55)
         wanted += [(lines[-2]["id"], "riser", 0, 0.35), (lines[-1]["id"], "hit", 0, 0.7)]
     for line, sound, offset, volume in wanted:
         if not any(i["line"] == line and i.get("sound") == sound for i in project["items"]):

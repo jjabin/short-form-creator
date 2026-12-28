@@ -20,6 +20,7 @@ For each account it will:
 |---|---|
 | `narrated` | A first-person story with large word-by-word captions |
 | `chat` | A text message conversation that appears as it is read out in two voices |
+| `animated` | A real stand-up or podcast recording, acted out by cartoon characters |
 
 ## The team
 
@@ -81,6 +82,35 @@ storyreels make pettytexts --story examples/confession.json
 ```
 
 The videos land in `data/videos/`. You can write your own story files in the same shape.
+
+## Animate stand-up and podcast clips
+
+This keeps the real sound of a recording and draws cartoons to it. It hears who says what and when
+people laugh, moves everyone's lips, acts out what is described, and cuts to the reaction on a laugh.
+
+```bash
+pip install -e ".[animate]"
+storyreels animate pettytexts examples/standup.mp3
+storyreels animate pettytexts examples/podcast.mp3 --set podcast --speakers 2
+storyreels animate pettytexts show.mp4 --from 12:40 --to 13:45 --credit "@comedian"
+storyreels animate pettytexts episode.mp3 --set podcast --find 3    # the parts with most laughs
+```
+
+The models that listen (about 550 MB) download the first time and run on your computer. They
+understand English. A clip can be up to 3 minutes long. On Linux you may also need
+`apt install libegl1 libgl1`.
+
+With `LLM_API_KEY` set, your story model directs each line: the place, the other character, the mood
+and what they hold. Without it, words such as "office" or "my mom" decide. `storyreels edit` can
+change all of it, plus how the people look. Check the captions there too, because the model
+sometimes mishears a word.
+
+**Only use recordings you have permission to use.** Drawing over someone's set or crediting them does
+not give you the right to publish or earn from it, so get a written yes first. That is why these
+clips always wait for your approval, even on accounts set to `approval: auto`.
+
+The two examples are original jokes in computer voices, with public domain laughter from
+[Freesound](https://freesound.org/).
 
 ## Daily use
 

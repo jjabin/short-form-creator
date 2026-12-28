@@ -39,23 +39,24 @@ def model_dir() -> Path:
     return Path(os.environ.get("STORYREELS_MODELS") or default)
 
 
+def fetch(url: str, path: Path) -> Path:
+    """Download a file unless it is already here."""
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(path.name + ".part")
+        print(f"Downloading {path.name}...")
+        with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r:
+            r.raise_for_status()
+            with partial.open("wb") as out:
+                for chunk in r.iter_bytes(1 << 20):
+                    out.write(chunk)
+        partial.replace(path)
+    return path
+
+
 def download_models() -> list[Path]:
     """Fetch the voice model on first use (about 340 MB)."""
-    paths = []
-    for name in MODEL_FILES:
-        path = model_dir() / name
-        if not path.is_file():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            partial = path.with_suffix(".part")
-            print(f"Downloading {name}...")
-            with httpx.stream("GET", f"{MODEL_URL}/{name}", follow_redirects=True, timeout=60) as r:
-                r.raise_for_status()
-                with partial.open("wb") as out:
-                    for chunk in r.iter_bytes(1 << 20):
-                        out.write(chunk)
-            partial.replace(path)
-        paths.append(path)
-    return paths
+    return [fetch(f"{MODEL_URL}/{name}", model_dir() / name) for name in MODEL_FILES]
 
 
 def display_words(text: str) -> list[str]:

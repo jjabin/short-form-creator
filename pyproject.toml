@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+animate = ["sherpa-onnx>=1.12", "skia-python>=138"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]

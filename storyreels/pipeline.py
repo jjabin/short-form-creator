@@ -103,6 +103,20 @@ class Pipeline:
             self.board.say(role, text, post=post_id)
         return post_id
 
+    def animate(self, account: Account, clip) -> int:
+        """Animate part of a recording and queue it. Returns the post's ID."""
+        from . import animate, compose
+
+        media, seed = self.config.data_dir / "media", random.randrange(1 << 30)
+        project = animate.project(clip, account, media, seed, self.writer)
+        output = self.config.data_dir / "videos" / account.name / f"{time.time_ns()}.mp4"
+        compose.export(project, edit.Library(account, media), output, None)
+        # Always reviewed, even on an account that posts by itself: the words were heard by a
+        # model, and only a person knows whether the recording may be used.
+        post_id = self.store.add(account.name, edit.to_story(project), output, "review")
+        edit.save(self.config.data_dir, post_id, project, exported=project)
+        return post_id
+
     def _write(self, account: Account) -> tuple[int | None, stories.Story, list]:
         """Write the team's next idea, or take the next area and style in turn without one."""
         team = self.team

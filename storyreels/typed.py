@@ -9,7 +9,7 @@ import re
 
 import httpx
 
-from . import background
+from . import background, looks
 from .config import PALETTES, SCENES
 from .edit import IMAGE_SUFFIXES, MUSIC_SUFFIXES, EditError, Library, apply
 from .sounds import SOUNDS
@@ -197,6 +197,8 @@ def _one(project: dict, text: str) -> Reply | None:
             ops, note = rule(project, match)
             if project["format"] == "chat" and ops[0].get("path", "").startswith("captions."):
                 raise EditError("This is a chat video, so it has messages instead of captions.")
+            if project["format"] == "animated" and ops[0].get("path") == "speed":
+                raise EditError("This is a real recording, so its pace stays as it is.")
             return ops, note
     return None
 
@@ -267,6 +269,14 @@ What things mean:
   plain spoken English with no emoji."""
 
 
+ANIMATED = """This video animates a real recording. Lines are parts of it, so text only changes the
+captions, lines cannot be added, and voice, say and speed do nothing. Each line also has a shot, which
+is replaced as a whole: {"op": "line", "id": "l3", "shot": {"place": "kitchen", "other": "mom",
+"voice": "other", "mood": "happy", "prop": "phone"}}. An empty place stays on the set. voice says whose
+lips move, "self" or "other". The people are changed with {"op": "set", "path": "recording.cast",
+"value": [...]} holding everyone, and the set with "recording.set"."""
+
+
 def _prompt(project: dict, text: str, starts: dict, library: Library, voices: list[str]) -> str:
     choices = {
         "palettes": list(PALETTES),
@@ -277,8 +287,18 @@ def _prompt(project: dict, text: str, starts: dict, library: Library, voices: li
         "voices": voices,
     }
     order = [line["id"] for line in project["lines"][1:]]
+    extra = []
+    if project["format"] == "animated":
+        extra = [ANIMATED]
+        choices |= {name.lower(): getattr(looks, name) for name in (
+            "SETS", "PLACES", "OTHERS", "MOODS", "PROPS", "HAIR", "BEARDS", "GLASSES", "CLOTHES",
+            "BUILDS")}  # fmt: skip
+        # The times of single words are long and of no use here.
+        lines = [{k: v for k, v in line.items() if k != "words"} for line in project["lines"]]
+        project = project | {"lines": lines}
     return "\n\n".join(
         [
+            *extra,
             f"Project:\n{json.dumps(project, ensure_ascii=False)}",
             f"Line ids in order, starting from line 1: {json.dumps(order)}",
             f"Line start times in seconds: {json.dumps(starts)}",

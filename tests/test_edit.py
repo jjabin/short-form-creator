@@ -101,9 +101,9 @@ def test_an_item_stays_when_its_line_is_removed(project, library):
 def test_items_move_with_their_line(project, library):
     item = {"op": "add_item", "kind": "text", "line": "l3", "text": "Wait"}
     changed = edit.apply(project, [item], library)
-    before = compose.Timeline(changed, Narrator()).span(changed["items"][0])[0]
+    before = compose.Timeline(changed, Narrator(), library).span(changed["items"][0])[0]
     later = edit.apply(changed, [{"op": "line", "id": "l1", "pause": 1.2}], library)
-    after = compose.Timeline(later, Narrator()).span(later["items"][0])[0]
+    after = compose.Timeline(later, Narrator(), library).span(later["items"][0])[0]
     assert after - before == pytest.approx(1.0, abs=0.04)
 
 
@@ -117,7 +117,7 @@ def test_words_can_be_said_differently_from_how_they_are_shown(project, library)
     change = {"op": "line", "id": "l1", "text": "At 3:14 AM", "say": "at three fourteen A M"}
     changed = edit.apply(project, [change], library)
     narrator = Narrator()
-    spoken = compose.Timeline(changed, narrator).spoken[1]
+    spoken = compose.Timeline(changed, narrator, library).spoken[1]
     assert "at three fourteen A M" in narrator.said
     assert [w.text for w in spoken.words] == ["At", "3:14", "AM"]
     assert spoken.words[-1].end == pytest.approx(spoken.end)
@@ -226,7 +226,7 @@ def test_every_kind_of_item_is_drawn(project, library):
         | {"y": 1500, "size": 200},
     ]
     changed = edit.apply(project, ops, library)
-    timeline = compose.Timeline(changed, Narrator())
+    timeline = compose.Timeline(changed, Narrator(), library)
     picture = compose.Picture(changed, timeline, library)
     frame = picture.at(35)  # after the clip has run out, so its last frame is held
     picture.close()
@@ -242,7 +242,7 @@ def test_sound_effects_are_heard_where_they_are_placed(project, library, tmp_pat
         {"op": "add_item", "kind": "sound", "line": "l4", "sound": "hit", "length": 0.3},
     ]
     changed = edit.apply(project, ops, library)
-    timeline = compose.Timeline(changed, Narrator())
+    timeline = compose.Timeline(changed, Narrator(), library)
     compose.mix(changed, timeline, library, tmp_path / "out.wav")
     import soundfile
 

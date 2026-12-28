@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from . import config, story, studio, voice
 from .instagram import Instagram, InstagramError, Uncertain
+from .looks import SETS
 from .pipeline import Pipeline
 from .team import NAMES, tally
 
@@ -24,6 +25,18 @@ def parser() -> argparse.ArgumentParser:
     make = commands.add_parser("make", help="make one video and add it to the queue")
     make.add_argument("account")
     make.add_argument("--story", type=Path, help="use this story file instead of writing one")
+
+    cartoon = commands.add_parser("animate", help="animate a stand-up or podcast recording")
+    cartoon.add_argument("account")
+    cartoon.add_argument("recording", type=Path, help="an audio or video file you may use")
+    cartoon.add_argument("--set", choices=SETS, default="standup", dest="stage")
+    cartoon.add_argument("--from", default="0", dest="start", help="where to begin, such as 12:40")
+    cartoon.add_argument("--to", help="where to end")
+    cartoon.add_argument("--find", type=int, metavar="N", help="pick the N parts with most laughs")
+    cartoon.add_argument("--length", type=float, default=65, help="seconds per part with --find")
+    cartoon.add_argument("--speakers", type=int, help="how many people talk (podcast: 2)")
+    cartoon.add_argument("--title", default="", help="the words shown over the first seconds")
+    cartoon.add_argument("--credit", default="", help="whose recording it is, such as @name")
 
     queue = commands.add_parser("queue", help="list the videos and their state")
     queue.add_argument("account", nargs="?")
@@ -82,6 +95,28 @@ def check(cfg: config.Config) -> bool:
     return ok
 
 
+def clips(args: argparse.Namespace) -> list:
+    """The parts of a recording that were asked for."""
+    from . import animate, listen
+
+    if not args.recording.is_file():
+        raise FileNotFoundError(f"There is no file {args.recording}")
+    speakers = args.speakers or (1 if args.stage == "standup" else 2)
+    same = {"stage": args.stage, "speakers": speakers, "title": args.title, "credit": args.credit}
+    if args.find:
+        moments = listen.find_moments(args.recording, args.find, args.length)
+        for start, end in moments:
+            print(f"Found {start:.0f} s to {end:.0f} s")
+        return [animate.Clip(args.recording, a, b - a, **same) for a, b in moments]
+    start = animate.seconds_of(args.start)
+    seconds = animate.seconds_of(args.to) - start if args.to else None
+    if seconds is not None and seconds <= 0:
+        raise ValueError("--to must come after --from")
+    if seconds and seconds > listen.MAX_CLIP:
+        raise ValueError("a clip can be at most 3 minutes; use --find to pick the best parts")
+    return [animate.Clip(args.recording, start, seconds, **same)]
+
+
 def show_plan(pipeline: Pipeline, talk: bool) -> None:
     board = pipeline.board
     meeting = board.last_meeting(agreed=True)
@@ -126,6 +161,10 @@ def run(args: argparse.Namespace) -> int:
         given = story.load(args.story) if args.story else None
         post = store.get(pipeline.make(cfg.account(args.account), given))
         print(f"Post {post['id']} ({post['status']}): {post['title']}\n{post['video']}")
+    elif args.command == "animate":
+        for clip in clips(args):
+            post = store.get(pipeline.animate(cfg.account(args.account), clip))
+            print(f"Post {post['id']} ({post['status']}): {post['title']}\n{post['video']}")
     elif args.command == "queue":
         for post in store.posts(args.account):
             extra = post["link"] or post["error"] or post["video"]
