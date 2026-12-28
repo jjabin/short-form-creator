@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "storyreels"
+version = "0.1.0"
+description = "Writes, narrates, renders and publishes story Reels for several Instagram accounts"
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27",
+    "kokoro-onnx>=0.7",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "pillow>=10.3",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "soundfile>=0.12",
+    "tzdata",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+storyreels = "storyreels.cli:main"
+
+[tool.setuptools]
+packages = ["storyreels", "storyreels.fonts"]
+
+[tool.setuptools.package-data]
+"storyreels.fonts" = ["*.ttf", "OFL.txt"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

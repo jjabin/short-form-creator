@@ -1,0 +1,33 @@
+# Copy to config.yaml. Each entry under accounts is one Instagram account.
+data_dir: data          # videos and the queue database
+queue_size: 3           # finished videos to keep ready per account
+
+accounts:
+  nightshift:
+    handle: "@nightshift.stories"
+    formats: [narrated]             # narrated, chat, or both in rotation
+    niche: "short first-person thrillers and creepy night-shift stories with a twist"
+    voice: am_michael
+    palette: ember                  # ember, ocean, candy or lime
+    post_times: ["12:30", "19:00"]
+    timezone: America/New_York
+    approval: manual                # manual: you approve each video. auto: posts by itself
+    instagram:
+      user_id_env: IG_NIGHTSHIFT_USER_ID
+      token_env: IG_NIGHTSHIFT_TOKEN
+
+  pettytexts:
+    handle: "@petty.texts"
+    formats: [chat, narrated]
+    niche: "funny petty revenge and family drama told with comic timing"
+    voice: af_heart
+    second_voice: am_puck           # the other person in chat videos
+    palette: candy
+    post_times: ["18:00"]
+    timezone: America/New_York
+    approval: manual
+    # backgrounds: assets/backgrounds  # folder of your own clips to use instead of the animation
+    # music: assets/music              # folder of tracks you have the rights to
+    instagram:
+      user_id_env: IG_PETTYTEXTS_USER_ID
+      token_env: IG_PETTYTEXTS_TOKEN
