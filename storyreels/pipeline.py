@@ -7,6 +7,7 @@ import random
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import median
 
 import cv2
 import httpx
@@ -25,6 +26,9 @@ LATE_LIMIT = timedelta(hours=2)
 # A post stuck in "publishing" this long belongs to a run that died.
 STALE_SECONDS = 30 * 60
 # Results are read twice a day for two weeks. Instagram itself can be 48 hours behind.
+# Seconds per word at normal speed, pauses included. Measured with the built-in voices, and
+# replaced by an account's own videos once it has some.
+PACE = {"narrated": 0.40, "chat": 0.47}
 RESULTS_EVERY = 12 * 60 * 60
 RESULTS_FOR = 14 * 24 * 60 * 60
 
@@ -116,12 +120,16 @@ class Pipeline:
             idea_id, idea = None, self._next_in_turn(account)
         style = account.styles[idea["style"]]
         idea.setdefault("blend", [])  # plans made before blending existed
+        if idea.get("character") not in account.characters:
+            idea["character"] = ""
 
         brief = account.niche
         if idea["area"]:
             brief += f"\nThis one is about: {account.areas[idea['area']]}"
         if style.writing:
             brief += f"\nStyle: {style.writing}"
+        if idea["character"]:
+            brief += self._cast(account, idea["character"])
         if idea["blend"]:
             brief += (
                 "\nFuse these two ideas into one story that has not been told before:"
@@ -136,8 +144,10 @@ class Pipeline:
             brief += f"\nThe owner's wishes: {team.settings.direction}"
         titles = self.store.titles()
 
+        extra = {"words": self.words(account, idea["style"])} if account.seconds else {}
+
         def write(notes: str = "") -> stories.Story:
-            return self.writer.write(style.format, f"{brief}\n\n{notes}".strip(), titles)
+            return self.writer.write(style.format, f"{brief}\n\n{notes}".strip(), titles, **extra)
 
         story, talk = write(), []
         if team:
@@ -148,13 +158,55 @@ class Pipeline:
                     self.board.use_idea(idea_id, 0)  # move on to the next idea next time
                 raise
         story.area, story.style, story.blend = idea["area"], idea["style"], idea["blend"]
+        story.character = idea["character"]
         return idea_id, story, talk
+
+    def _cast(self, account: Account, name: str) -> str:
+        """Who the recurring character is, and what already happened to them."""
+        text = f"\nRecurring character: {name}. {account.characters[name]}\n"
+        text += (
+            "The story is about them, and they speak and act the way they always do. Someone who has "
+            "never seen them before must still understand everything."
+        )
+        past = []
+        for post in self.store.posts(account.name, "review", "approved", "publishing", "published"):
+            told = json.loads(post["story"])
+            if told.get("character") == name:
+                past.append(f"\n- {told['title']} It ended with: {told['lines'][-1]['text']}")
+        if past:
+            text += "\nStories told about them so far. Never contradict or repeat them:"
+            text += "".join(past[-8:])
+        return text
+
+    def words(self, account: Account, style: str) -> tuple[int, int]:
+        """The number of words that should land in the middle of the wanted length."""
+        fmt = account.styles[style].format
+        paces = []
+        for post in self.store.posts(account.name)[-10:]:
+            told = json.loads(post["story"])
+            seconds = video_seconds(Path(post["video"])) if told["format"] == fmt else 0
+            if seconds:
+                count = sum(len(line["text"].split()) for line in told["lines"])
+                paces.append(seconds * account.dressed(told.get("style", "")).speed / count)
+        pace = median(paces) if paces else PACE[fmt]
+        middle = sum(account.seconds) / 2 * account.dressed(style).speed / pace
+        return round(middle * 0.92), round(middle * 1.08)
+
+    def _off_length(self, account: Account, post) -> str:
+        seconds = video_seconds(Path(post["video"])) if account.seconds else 0
+        if not seconds or account.seconds[0] <= seconds <= account.seconds[1]:
+            return ""
+        return (
+            f", {seconds:.0f} seconds long instead of {account.seconds[0]} to {account.seconds[1]}"
+        )
 
     def _next_in_turn(self, account: Account) -> dict:
         made = len(self.store.posts(account.name))
         styles, areas = list(account.styles), list(account.areas) or [""]
         # Shift by one each round, so every area meets every style.
         area = areas[(made + made // len(styles)) % len(areas)]
+        cast = list(account.characters) or [""]
+        character = cast[made % len(cast)]
         blend = []
         if int((made + 1) * account.blend) > int(made * account.blend):
             topics = account.areas if len(account.areas) > 1 else {**account.areas, **AREAS}
@@ -163,7 +215,12 @@ class Pipeline:
             blend = [
                 f"an idea you invent about {t}" for t in (topics.get(area, account.niche), second)
             ]
-        return {"style": styles[made % len(styles)], "area": area, "blend": blend}
+        return {
+            "style": styles[made % len(styles)],
+            "area": area,
+            "blend": blend,
+            "character": character,
+        }
 
     # --- Publishing ---
 
@@ -293,5 +350,8 @@ class Pipeline:
         waiting = len(self.store.posts(account.name, "review", "approved"))
         for _ in range(self.config.queue_size - waiting):
             post = self.store.get(self.make(account))
-            notes.append(f'made post {post["id"]} "{post["title"]}" ({post["status"]})')
+            notes.append(
+                f'made post {post["id"]} "{post["title"]}" ({post["status"]})'
+                + self._off_length(account, post)
+            )
         return notes

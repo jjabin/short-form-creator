@@ -51,7 +51,7 @@ class FakeModel:
 
     def __init__(self):
         self.prompts, self.plan, self.fixes, self.breaks = [], good_plan(), [], ""
-        self.resembles = []
+        self.resembles, self.words = [], 0
 
     def __call__(self, request):
         system, prompt = (m["content"] for m in json.loads(request.content)["messages"][:2])
@@ -71,6 +71,8 @@ class FakeModel:
             reply = {"caption": "Would you go in?", "hashtags": ["#a b", "c"], "must_fix": []}
         else:
             reply = {"title": f"Title {len(self.prompts)}", "lines": LINES}
+            if self.words:
+                reply["lines"] = ["word"] * self.words
             if "text message conversation" in prompt:
                 speakers = ("me", "them") * 5
                 reply["lines"] = [{"speaker": s, "text": t} for s, t in zip(speakers, LINES)]
@@ -241,6 +243,41 @@ def test_without_a_team_the_share_of_blends_is_kept(setup, share, count):
     assert min(Counter((m["area"], m["style"]) for m in made).values()) == 2
 
 
+CAST = {"Marlow": "a tired night clerk", "Ines": "a bus driver"}
+
+
+def test_characters_come_back_and_remember(setup):
+    pipe, model = setup
+    account = pipe.config.account("one")
+    account.characters = dict(CAST)
+    with pytest.raises(story.StoryError, match="character must be Marlow or Ines"):
+        team.check_plan(good_plan(), pipe.config, {"one": 2, "two": 2})
+    for planned in model.plan["accounts"]["one"]["videos"]:
+        planned["character"] = "Marlow"
+    pipe.team.meet(NOW)
+    first = pipe.store.get(pipe.make(account))
+    model.prompts.clear()
+    second = pipe.store.get(pipe.make(account))
+    assert json.loads(second["story"])["character"] == "Marlow"
+    prompt = model.prompts[0][1]
+    assert "a tired night clerk" in prompt and f"- {first['title']} It ended with" in prompt
+
+
+def test_length_is_learned_from_the_accounts_own_videos(setup, monkeypatch):
+    pipe, model = setup
+    pipe.config.team = None
+    account = pipe.config.account("one")
+    account.seconds, account.styles = [61, 90], {"slowburn": account.styles["slowburn"]}
+    low, high = pipe.words(account, "slowburn")
+    assert 61 < low * 0.42 / 1.02 and high * 0.42 / 1.02 < 90  # a slow voice still fits
+    monkeypatch.setattr(model, "words", (low + high) // 2)
+    post = pipe.store.get(pipe.make(account))
+    assert f"{low} to {high} words" in model.prompts[-1][1]
+    monkeypatch.setattr("storyreels.pipeline.video_seconds", lambda _: 45.0)
+    assert pipe.words(account, "slowburn")[0] > high  # it ran short, so ask for more
+    assert "45 seconds long instead of 61 to 90" in pipe._off_length(account, post)
+
+
 def test_trend_feed_is_read():
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, content=FEED))
@@ -283,6 +320,9 @@ def test_scenes_can_jump_to_any_frame(name):
         ("areas: [cooking]", "unknown areas cooking"),
         ("schedule: whenever", "schedule must be"),
         ("blend: 50", "from 0 to 1"),
+        ("seconds: 61", "look like"),
+        ("seconds: [61, 62]", "at least 25%"),
+        ("characters: [Bob]", "name: description"),
     ],
 )
 def test_setting_mistakes_are_explained(tmp_path, line, message):

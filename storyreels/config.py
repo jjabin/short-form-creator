@@ -36,6 +36,8 @@ class Account:
     caption_words: int = 3
     areas: dict[str, str] = field(default_factory=dict)
     styles: dict[str, Style] = field(default_factory=dict)
+    characters: dict[str, str] = field(default_factory=dict)  # recurring, by name
+    seconds: list[float] = field(default_factory=list)  # shortest and longest video wanted
     blend: float = 0.0  # share of stories made by fusing two ideas, from 0 to 1
     approval: str = "manual"
     ai_label: bool = True
@@ -173,6 +175,18 @@ def _account(name: str, raw: dict, base: Path, areas: dict, styles: dict) -> Acc
         account.styles = {plain[f]: styles[plain[f]] for f in account.formats}
     if account.scene not in SCENES:
         raise ConfigError(f"{name}: scene must be one of {', '.join(SCENES)}")
+    if not isinstance(account.characters, dict) or not all(account.characters.values()):
+        raise ConfigError(f"{name}: characters must be a list of name: description lines")
+    account.characters = {str(k): str(v) for k, v in account.characters.items()}
+    if account.seconds:
+        try:
+            shortest, longest = map(float, account.seconds)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{name}: seconds must look like [61, 90]") from None
+        if not 20 <= shortest < longest <= 180 or longest < shortest * 1.25:
+            raise ConfigError(
+                f"{name}: seconds must be between 20 and 180, with the longest at least 25% more"
+            )
     if isinstance(account.blend, bool) or not isinstance(account.blend, (int, float)):
         raise ConfigError(f"{name}: blend must be a number from 0 to 1")
     if not 0 <= account.blend <= 1:
