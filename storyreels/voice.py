@@ -1,7 +1,10 @@
 """Local text to speech with Kokoro, plus the time each word is spoken."""
 
+import hashlib
+import json
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,23 +39,24 @@ def model_dir() -> Path:
     return Path(os.environ.get("STORYREELS_MODELS") or default)
 
 
+def fetch(url: str, path: Path) -> Path:
+    """Download a file unless it is already here."""
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(path.name + ".part")
+        print(f"Downloading {path.name}...")
+        with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r:
+            r.raise_for_status()
+            with partial.open("wb") as out:
+                for chunk in r.iter_bytes(1 << 20):
+                    out.write(chunk)
+        partial.replace(path)
+    return path
+
+
 def download_models() -> list[Path]:
     """Fetch the voice model on first use (about 340 MB)."""
-    paths = []
-    for name in MODEL_FILES:
-        path = model_dir() / name
-        if not path.is_file():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            partial = path.with_suffix(".part")
-            print(f"Downloading {name}...")
-            with httpx.stream("GET", f"{MODEL_URL}/{name}", follow_redirects=True, timeout=60) as r:
-                r.raise_for_status()
-                with partial.open("wb") as out:
-                    for chunk in r.iter_bytes(1 << 20):
-                        out.write(chunk)
-            partial.replace(path)
-        paths.append(path)
-    return paths
+    return [fetch(f"{MODEL_URL}/{name}", model_dir() / name) for name in MODEL_FILES]
 
 
 def display_words(text: str) -> list[str]:
@@ -131,6 +135,46 @@ class Narrator:
         return np.concatenate(audio[:-1]), words
 
 
+class CachedNarrator:
+    """Remembers every spoken line on disk, so only new words need the voice model."""
+
+    def __init__(self, folder: Path, narrator=None):
+        self.folder = folder
+        self._narrator = narrator
+        self._lock = threading.Lock()
+
+    def say(self, text: str, voice: str, speed: float) -> tuple[np.ndarray, list[Word]]:
+        key = hashlib.sha256(json.dumps([text, voice, round(speed, 3)]).encode()).hexdigest()[:32]
+        path = self.folder / f"{key}.npz"
+        with self._lock:
+            if not path.is_file():
+                self._narrator = self._narrator or Narrator()
+                samples, words = self._narrator.say(text, voice, speed)
+                self.folder.mkdir(parents=True, exist_ok=True)
+                partial = path.with_suffix(".part")
+                with partial.open("wb") as out:
+                    np.savez(
+                        out,
+                        samples=(np.clip(samples, -1, 1) * 32767).astype(np.int16),
+                        words=np.array([w.text for w in words]),
+                        times=np.array([(w.start, w.end) for w in words]),
+                    )
+                partial.replace(path)
+        with np.load(path) as saved:
+            samples = saved["samples"].astype(np.float32) / 32767
+            pairs = zip(saved["words"].tolist(), saved["times"].tolist())
+            return samples, [Word(text, *times) for text, times in pairs]
+
+
+def voice_names() -> list[str]:
+    """English voices in the downloaded model, or none if it is not here yet."""
+    path = model_dir() / MODEL_FILES[1]
+    if not path.is_file():
+        return []
+    with np.load(path) as voices:
+        return sorted(name for name in voices.files if name[0] in "ab")
+
+
 def _pop(high: bool) -> np.ndarray:
     """A short synthesized message sound."""
     t = np.arange(int(0.09 * RATE)) / RATE
@@ -138,17 +182,35 @@ def _pop(high: bool) -> np.ndarray:
     return (0.16 * np.sin(2 * np.pi * pitch * t) * np.exp(-t * 45)).astype(np.float32)
 
 
-def narrate(story, account, narrator: Narrator) -> tuple[np.ndarray, list[Spoken]]:
-    """Speak the title and every line in order."""
-    chat = story.format == "chat"
-    voices = {"narrator": account.voice, "me": account.voice, "them": account.second_voice}
-    script = [("title", story.title)] + [(line.speaker, line.text) for line in story.lines]
+@dataclass
+class Cue:
+    """One line to speak: what is shown, what is said if that differs, and how."""
 
+    speaker: str
+    text: str
+    voice: str
+    speed: float
+    pause: float
+    say: str = ""
+
+
+def relabel(words: list[Word], text: str) -> list[Word]:
+    """Put different written words on the timing of what was said."""
+    shown = display_words(text)
+    if not words or not shown:
+        return []
+    return align(shown, [(w.start, w.end) for w in words], [1] * len(shown))
+
+
+def speak(cues: list[Cue], chat: bool, narrator) -> tuple[np.ndarray, list[Spoken]]:
+    """Speak every line in order."""
     lead_in = 0.15
     parts, spoken, at = [np.zeros(int(lead_in * RATE), np.float32)], [], lead_in
-    for speaker, text in script:
-        samples, words = narrator.say(text, voices.get(speaker, account.voice), account.speed)
-        gap = 0.4 if speaker == "title" else 0.2
+    for cue in cues:
+        speaker, text = cue.speaker, cue.text
+        samples, words = narrator.say(cue.say or text, cue.voice, cue.speed)
+        if cue.say:
+            words = relabel(words, text)
         length = len(samples) / RATE
         if chat and speaker != "title":
             pop = _pop(speaker == "me")
@@ -165,7 +227,7 @@ def narrate(story, account, narrator: Narrator) -> tuple[np.ndarray, list[Spoken
                 [Word(w.text, at + shift + w.start, at + shift + w.end) for w in words],
             )
         )
-        silence = np.zeros(int(gap * RATE), np.float32)
+        silence = np.zeros(int(cue.pause * RATE), np.float32)
         parts += [samples, silence]
         at += (len(samples) + len(silence)) / RATE
     parts.append(np.zeros(int(1.0 * RATE), np.float32))

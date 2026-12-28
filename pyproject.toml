@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+animate = ["sherpa-onnx>=1.12", "skia-python>=138"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
@@ -29,6 +30,7 @@ storyreels = "storyreels.cli:main"
 packages = ["storyreels", "storyreels.fonts"]
 
 [tool.setuptools.package-data]
+storyreels = ["studio.html"]
 "storyreels.fonts" = ["*.ttf", "OFL.txt"]
 
 [tool.ruff]

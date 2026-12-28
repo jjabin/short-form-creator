@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storyreels editor</title>
+<style>
+@font-face { font-family: Pop; font-weight: 500; src: url(/fonts/Poppins-Medium.ttf); }
+@font-face { font-family: Pop; font-weight: 600; src: url(/fonts/Poppins-SemiBold.ttf); }
+@font-face { font-family: Pop; font-weight: 800; src: url(/fonts/Poppins-ExtraBold.ttf); }
+:root {
+  color-scheme: dark;
+  --bg: #131116; --panel: #1b181f; --raised: #25212b; --edge: #332e3b; --ink: #f3eff6;
+  --soft: #aaa2b4; --accent: #ff7a45; --on-accent: #1c0b04;
+  --story: #6d5bd0; --text: #c98a1b; --media: #2f8f83; --sound: #b8487a; --music: #4b6a94;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 500 13px/1.45 Pop, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: var(--raised); border: 1px solid var(--edge); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+  font-weight: 600; }
+button.bare { background: none; border-color: transparent; padding: 4px 7px; color: var(--soft); }
+button.bare:hover:not(:disabled) { color: var(--ink); background: var(--raised); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=text], input[type=number], select, textarea { background: var(--bg);
+  border: 1px solid var(--edge); border-radius: 8px; padding: 7px 9px; width: 100%; }
+textarea { resize: none; display: block; }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+input[type=color] { width: 40px; height: 30px; padding: 2px; background: var(--bg);
+  border: 1px solid var(--edge); border-radius: 8px; }
+
+/* Video list */
+#home { max-width: 1160px; margin: 0 auto; padding: 36px 24px; }
+#home h1 { font-size: 26px; font-weight: 600; margin: 0 0 22px; }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 20px; }
+.video { background: var(--panel); border-radius: 14px; overflow: hidden; display: flex;
+  flex-direction: column; }
+.video .shot { padding: 0; border: 0; border-radius: 0; background: #000; aspect-ratio: 4/5;
+  overflow: hidden; }
+.video .shot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 26%;
+  display: block; }
+.video .about { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.video .title { font-weight: 600; line-height: 1.35; flex: 1; }
+.video .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.soft { color: var(--soft); }
+.status { font-size: 12px; }
+.status::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--soft); margin-right: 6px; }
+.status.review::before { background: #ffd60a; } .status.approved::before { background: #34e07a; }
+.status.published::before { background: #3ea6ff; } .status.failed::before { background: #ff5252; }
+
+/* Editor */
+#editor { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+header { display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  border-bottom: 1px solid var(--edge); }
+#ask { flex: 1; display: flex; gap: 8px; max-width: 760px; margin: 0 auto; }
+#ask input { padding: 9px 14px; background: var(--panel); }
+#saved { min-width: 92px; text-align: right; }
+#middle { display: grid; grid-template-columns: minmax(270px, 360px) minmax(260px, 1fr) 312px;
+  min-height: 0; }
+#script, #side { overflow-y: auto; background: var(--panel); }
+#script { border-right: 1px solid var(--edge); padding: 8px; }
+#side { border-left: 1px solid var(--edge); }
+.line { display: grid; grid-template-columns: 24px 1fr; gap: 2px 6px; padding: 6px;
+  border-radius: 10px; border: 1px solid transparent; }
+.line.on { background: var(--raised); border-color: var(--edge); }
+.line.now .number { color: var(--accent); }
+.line .number { background: none; border: 0; padding: 4px 0; color: var(--soft); font-size: 12px;
+  text-align: center; align-self: start; }
+.line textarea { background: none; border-color: transparent; padding: 3px 5px; overflow: hidden; }
+.line textarea:focus { background: var(--bg); border-color: var(--edge); }
+.line.title textarea { font-weight: 600; font-size: 15px; }
+.line .tools { grid-column: 2; display: none; gap: 2px; align-items: center; }
+.line.on .tools { display: flex; flex-wrap: wrap; }
+.line .who { font-size: 11px; color: var(--soft); padding-left: 6px; grid-column: 2; }
+#stage { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 12px; min-height: 0; min-width: 0; }
+#screen { position: relative; flex: 1; min-height: 0; aspect-ratio: 9/16; max-width: 100%; }
+#screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 12px;
+  touch-action: none; }
+#picture { background: #000; }
+#play { display: flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; }
+#play .big { width: 74px; }
+label.check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+#tabs { display: flex; padding: 8px 8px 0; gap: 2px; position: sticky; top: 0; z-index: 1;
+  background: var(--panel); border-bottom: 1px solid var(--edge); }
+#tabs button { flex: 1; border: 0; border-radius: 0; background: none; color: var(--soft);
+  padding: 8px 4px 10px; border-bottom: 2px solid transparent; }
+#tabs button[aria-selected=true] { color: var(--ink); border-color: var(--accent); }
+#panel { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+#panel h3 { margin: 8px 0 -4px; font-size: 14px; font-weight: 600; }
+#panel h3:first-child { margin-top: 0; }
+.field > span { display: flex; justify-content: space-between; margin-bottom: 4px;
+  color: var(--soft); }
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.swatches button { padding: 6px 4px; font-size: 12px; }
+.swatches button[aria-pressed=true] { border-color: var(--accent); }
+.swatches i { display: flex; height: 16px; border-radius: 4px; overflow: hidden; margin-bottom: 4px; }
+.swatches b { flex: 1; }
+.pair { display: flex; gap: 8px; align-items: center; }
+
+/* Timeline */
+footer { border-top: 1px solid var(--edge); background: var(--panel); min-width: 0; }
+#bar { display: flex; gap: 8px; padding: 8px 14px; align-items: center; flex-wrap: wrap; }
+#bar .push { flex: 1; }
+#bar input[type=range] { width: 110px; }
+#tracks { display: grid; grid-template-columns: 70px minmax(0, 1fr); border-top: 1px solid var(--edge); }
+#names div { height: 32px; display: flex; align-items: center; padding-left: 14px; font-size: 12px;
+  color: var(--soft); }
+#names div:first-child { height: 24px; }
+#scroll { overflow-x: auto; overflow-y: hidden; }
+#lanes { position: relative; min-width: 100%; }
+.lane { position: relative; height: 32px; border-top: 1px solid #ffffff0a; }
+#ruler { position: relative; height: 24px; cursor: ew-resize; touch-action: none; }
+#ruler span { position: absolute; top: 4px; font-size: 11px; color: var(--soft); padding-left: 4px;
+  border-left: 1px solid var(--edge); pointer-events: none; }
+.block { position: absolute; top: 3px; height: 26px; border-radius: 6px; padding: 0 7px;
+  font-size: 11px; line-height: 26px; overflow: hidden; white-space: nowrap; color: #fff;
+  user-select: none; touch-action: none; cursor: pointer; border: 0; text-align: left; }
+.block.on { box-shadow: 0 0 0 2px var(--ink); }
+.block.item { cursor: grab; }
+.block .grip { position: absolute; right: 0; top: 0; width: 8px; height: 100%; cursor: ew-resize;
+  background: #0003; }
+.gap { position: absolute; top: 3px; height: 26px; cursor: ew-resize; touch-action: none;
+  border-right: 2px solid var(--story); background: repeating-linear-gradient(135deg,
+  #6d5bd044 0 3px, transparent 3px 7px); }
+#head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent);
+  pointer-events: none; z-index: 2; }
+#note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9;
+  max-width: min(620px, 90vw); background: var(--ink); color: var(--bg); padding: 10px 18px;
+  border-radius: 10px; }
+#note.bad { background: #ffb4a8; color: #3a0800; }
+@media (max-width: 960px) {
+  #editor { height: auto; }
+  header { flex-wrap: wrap; } #ask { order: 9; flex-basis: 100%; }
+  #middle { grid-template-columns: minmax(0, 1fr); }
+  #stage { order: -1; height: 74vh; }
+  #script, #side { border: 0; border-top: 1px solid var(--edge); }
+}
+</style>
+</head>
+<body>
+<main id="home" hidden>
+  <h1>Your videos</h1>
+  <div id="grid"></div>
+</main>
+
+<div id="editor" hidden>
+  <header>
+    <button id="back" class="bare">← Videos</button>
+    <button id="undo" class="bare" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" class="bare" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <form id="ask">
+      <input type="text" id="words" autocomplete="off" aria-label="Type a change"
+        placeholder="Type a change, such as “captions bigger” or “make the ending darker”">
+      <button id="go">Change it</button>
+    </form>
+    <span id="saved" class="soft"></span>
+    <button id="save">Save video</button>
+    <button id="approve" class="main">Save and approve</button>
+  </header>
+  <div id="middle">
+    <section id="script" aria-label="Script"></section>
+    <section id="stage">
+      <div id="screen"><canvas id="picture" width="540" height="960"></canvas>
+        <canvas id="marks" width="540" height="960"></canvas></div>
+      <div id="play">
+        <button id="toggle" class="big" title="Space">Play</button>
+        <span id="clock">0:00.0</span>
+        <label class="check soft"><input type="checkbox" id="zone"> Instagram's buttons</label>
+      </div>
+    </section>
+    <section id="side">
+      <div id="tabs" role="tablist"></div>
+      <div id="panel"></div>
+    </section>
+  </div>
+  <footer>
+    <div id="bar">
+      <button id="add-text">Add text</button>
+      <button id="add-media">Add picture or clip</button>
+      <button id="add-sound">Add sound</button>
+      <button id="polish" title="Zoom on each line, a progress bar and sound accents">Polish</button>
+      <span class="push"></span>
+      <label class="soft pair">Zoom <input type="range" id="scale" min="1" max="8" step="0.1" value="1"></label>
+    </div>
+    <div id="tracks">
+      <div id="names"><div></div><div>Story</div><div>Text</div><div>Pictures</div><div>Sounds</div><div>Music</div></div>
+      <div id="scroll"><div id="lanes">
+        <div id="ruler"></div>
+        <div class="lane" id="lane-story"></div><div class="lane" id="lane-text"></div>
+        <div class="lane" id="lane-media"></div><div class="lane" id="lane-sound"></div>
+        <div class="lane" id="lane-music"></div><div id="head"></div>
+      </div></div>
+    </div>
+  </footer>
+</div>
+<div id="note" role="status" hidden></div>
+<input type="file" id="picker" hidden>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const W = 1080, H = 1920;
+const clone = value => structuredClone(value);
+const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "style") Object.assign(node.style, value);
+    else if (key.startsWith("aria") || key === "role") node.setAttribute(key.replace("aria", "aria-").toLowerCase(), value);
+    else node[key] = value;
+  }
+  node.append(...children.filter(child => child != null));
+  return node;
+}
+
+let noteTimer;
+function note(text, bad = false) {
+  $("note").textContent = text;
+  $("note").className = bad ? "bad" : "";
+  $("note").hidden = false;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => $("note").hidden = true, bad ? 9000 : 4500);
+}
+
+async function api(method, path, body) {
+  const options = {method, headers: {"X-Studio": "1"}};
+  if (body instanceof Blob) options.body = body;
+  else if (body !== undefined) options.body = JSON.stringify(body);
+  let reply;
+  try { reply = await fetch(path, options); }
+  catch { throw new Error("The editor is not running any more. Start it again with storyreels edit."); }
+  const data = await reply.json();
+  if (!reply.ok) throw new Error(data.error);
+  return data;
+}
+
+// --- Video list -------------------------------------------------------------------------------
+
+const STATUS = {review: "Waiting for you", approved: "Approved", publishing: "Posting now",
+  published: "Posted", rejected: "Rejected", failed: "Posting failed"};
+
+async function showHome() {
+  $("editor").hidden = true; $("home").hidden = false;
+  document.title = "Storyreels editor";
+  let posts;
+  try { posts = await api("GET", "/api/posts"); } catch (error) { note(error.message, true); return; }
+  const grid = $("grid");
+  grid.replaceChildren();
+  if (!posts.length) grid.append(el("p", {className: "soft"},
+    "No videos yet. Make one with storyreels make, then reload this page."));
+  for (const post of posts) {
+    const open = !["published", "publishing"].includes(post.status);
+    const go = () => open ? location.hash = post.id : window.open(`/api/posts/${post.id}/video`);
+    const decide = (verdict, label) => el("button", {textContent: label, onclick: async () => {
+      try { await api("POST", `/api/posts/${post.id}/decide`, {verdict}); showHome(); }
+      catch (error) { note(error.message, true); }
+    }});
+    grid.append(el("article", {className: "video"},
+      el("button", {className: "shot", onclick: go, ariaLabel: `Open ${post.title}`},
+        el("img", {src: `/api/posts/${post.id}/thumbnail`, alt: "", loading: "lazy"})),
+      el("div", {className: "about"},
+        el("span", {className: `status ${post.status}`}, `${STATUS[post.status]} · ${post.account}`),
+        el("span", {className: "title"}, post.title),
+        post.error ? el("span", {className: "soft"}, post.error) : null,
+        el("div", {className: "row"},
+          el("button", {textContent: open ? "Edit" : "Watch", className: open ? "main" : "", onclick: go}),
+          post.status === "review" ? decide("approve", "Approve") : null,
+          ["review", "approved"].includes(post.status) ? decide("reject", "Reject") : null))));
+  }
+}
+
+// --- Editing ----------------------------------------------------------------------------------
+
+let id = null;          // the open video
+let S = null;           // what the server last said
+let P = null;           // the project as shown, which may be ahead of S while a change is sent
+let past = [], future = [], lastKey = "", lastTime = 0;
+let sending = false, waiting = false, version = 0, busy = false;
+let selected = null;    // the id of a line or an item
+let tab = "selected";
+let time = 0, playing = false;
+let typing = null;      // text still being typed, to be sent after a short rest
+
+const base = () => `/api/edit/${id}`;
+const line = lineId => P.lines.find(row => row.id === lineId);
+const item = itemId => P.items.find(row => row.id === itemId);
+
+async function openVideo(postId) {
+  $("home").hidden = true;
+  note("Opening the video. The first time can take a minute while the voice is prepared.");
+  try {
+    const state = await api("GET", `/api/edit/${postId}`);
+    id = postId; past = []; future = []; selected = state.project.lines[0].id; time = 0;
+    take(state);
+    $("editor").hidden = false; $("note").hidden = true;
+    document.title = P.lines[0].text;
+    render(); pump(); loadSound();
+  } catch (error) { note(error.message, true); location.hash = ""; }
+}
+
+function closeVideo() { flush(); pause(); id = null; S = P = null; }
+
+function take(state) { S = state; P = clone(state.project); version++; }
+
+/** Make a change. Changes with the same key in quick succession undo together. */
+function change(edit, key = "") {
+  const before = JSON.stringify(P);
+  edit(P);
+  if (JSON.stringify(P) === before) return;
+  const now = Date.now();
+  if (!key || key !== lastKey || now - lastTime > 1200) past.push(before);
+  if (past.length > 200) past.shift();
+  lastKey = key; lastTime = now; future = [];
+  render(); send();
+}
+
+async function send() {
+  if (sending) { waiting = true; return; }
+  sending = true; busyMark();
+  const target = id;
+  do {
+    waiting = false;
+    try {
+      const state = await api("PUT", base(), P);
+      if (id !== target) break;
+      if (waiting) { S = {...state}; } else { take(state); render(); }
+      version++;
+    } catch (error) {
+      if (id !== target) break;
+      note(error.message, true);
+      if (!waiting) { P = clone(S.project); past.pop(); render(); }
+    }
+  } while (waiting);
+  sending = false; busyMark();
+  if (id === target && playing === false) loadSound();
+}
+
+function step(from, to) {
+  flush();
+  if (!from.length || busy) return;
+  to.push(JSON.stringify(P));
+  P = JSON.parse(from.pop());
+  lastKey = "";
+  if (!line(selected) && !item(selected)) selected = P.lines[0].id;
+  render(); send();
+}
+
+/** Wait until the typist rests before speaking the new words. */
+function type(key, apply) {
+  if (typing && typing.key !== key) flush();
+  clearTimeout(typing?.timer);
+  typing = {key, apply, timer: setTimeout(flush, 900)};
+}
+function flush() {
+  if (!typing) return;
+  const {key, apply, timer} = typing;
+  clearTimeout(timer); typing = null;
+  change(apply, key);
+}
+
+function busyMark() {
+  $("saved").textContent = busy ? "Working…" : sending ? "Updating…" : S?.unsaved ? "Not saved" : "Saved";
+  $("undo").disabled = busy || !past.length; $("redo").disabled = busy || !future.length;
+  $("save").disabled = busy || sending || !S?.unsaved;
+  $("approve").disabled = busy || sending || (!S?.unsaved && S?.post.status === "approved");
+  $("approve").textContent = S?.unsaved ? "Save and approve" : S?.post.status === "approved" ? "Approved" : "Approve";
+  $("go").disabled = busy;
+}
+
+function render() { renderScript(); renderTabs(); renderPanel(); renderTimeline(); busyMark(); version++; }
+function select(what, showTab = true) {
+  flush();
+  selected = what; if (showTab) tab = "selected";
+  render();
+}
+
+// --- Script -----------------------------------------------------------------------------------
+
+function grow(area) { area.style.height = "0"; area.style.height = area.scrollHeight + 2 + "px"; }
+
+function renderScript() {
+  const box = $("script"), shape = P.lines.map(row => row.id + row.speaker).join();
+  if (box.dataset.shape !== shape) {
+    box.dataset.shape = shape;
+    box.replaceChildren(...P.lines.map((row, index) => scriptLine(row.id, index)));
+  }
+  P.lines.forEach((row, index) => {
+    const node = box.children[index], area = node.querySelector("textarea");
+    node.classList.toggle("on", row.id === selected);
+    if (area.value !== row.text && document.activeElement !== area) area.value = row.text;
+    grow(area);
+  });
+}
+
+function scriptLine(lineId, index) {
+  const row = line(lineId), title = index === 0;
+  const area = el("textarea", {value: row.text, rows: 1, spellcheck: true,
+    ariaLabel: title ? "Title" : `Line ${index}`,
+    onfocus: () => { if (selected !== lineId) { select(lineId); seek(S.lines[P.lines.indexOf(line(lineId))]?.start ?? time); } },
+    onblur: flush,
+    oninput: () => {
+      grow(area);
+      const text = area.value.replace(/\s+/g, " ").trim();
+      if (/[\p{L}\p{N}]/u.test(text)) type("text" + lineId, p => { p.lines.find(l => l.id === lineId).text = text; });
+    },
+    onkeydown: event => {
+      if (event.key !== "Enter" || title) { if (event.key === "Enter") event.preventDefault(); return; }
+      event.preventDefault();
+      const left = area.value.slice(0, area.selectionStart).trim(), right = area.value.slice(area.selectionEnd).trim();
+      if (/[\p{L}\p{N}]/u.test(left) && /[\p{L}\p{N}]/u.test(right)) splitLine(lineId, left, right);
+    }});
+  const tool = (text, hint, run) => el("button", {className: "bare", textContent: text, title: hint, onclick: run});
+  return el("div", {className: "line" + (title ? " title" : "")},
+    el("button", {className: "number", textContent: title ? "T" : index, title: "Go here",
+      onclick: () => { select(lineId); seek(S.lines[index].start); }}),
+    area,
+    P.format === "chat" && !title ? el("span", {className: "who"}, row.speaker === "me" ? "Me" : P.contact) : null,
+    animated() && !title && P.recording.cast.length > 1 ? el("span", {className: "who"}, personName(row.speaker)) : null,
+    el("div", {className: "tools"},
+      animated() ? null : tool("Add line", "Add a line after this one", () => addLine(lineId)),
+      title ? null : tool("Up", "Move up", () => moveLine(lineId, -1)),
+      title ? null : tool("Down", "Move down", () => moveLine(lineId, 1)),
+      title ? null : tool("Delete", "Delete this line", () => removeLine(lineId))));
+}
+
+const fresh = prefix => prefix + Math.random().toString(16).slice(2, 8);
+
+function addLine(after) {
+  flush();
+  const made = fresh("l"), row = line(after);
+  const speaker = P.format === "narrated" ? "narrator" : row.speaker === "me" ? "them" : "me";
+  selected = made;
+  change(p => p.lines.splice(p.lines.findIndex(l => l.id === after) + 1, 0,
+    {id: made, speaker, text: "New line", say: "", voice: "", speed: 0, pause: 0.2}));
+  const area = $("script").children[P.lines.indexOf(line(made))].querySelector("textarea");
+  area.focus(); area.select();
+}
+const animated = () => P.format === "animated";
+const personName = who => `Person ${P.recording.cast.findIndex(p => p.id === who) + 1}`;
+/** Share a line's part of the recording between its two halves. */
+function splitClip(row, left, right) {
+  const count = text => text.split(/\s+/).length, all = row.words.length;
+  if (all < 2) return null;
+  const at = clamp(Math.round(count(left) / (count(left) + count(right)) * all), 1, all - 1), cut = row.words[at][1];
+  return [{clip: [row.clip[0], cut], words: row.words.slice(0, at)}, {clip: [cut, row.clip[1]], words: row.words.slice(at)}];
+}
+function splitLine(lineId, left, right) {
+  const halves = animated() ? splitClip(line(lineId), left, right) : [{}, {}];
+  if (!halves) { note("This line is too short to split.", true); return; }
+  clearTimeout(typing?.timer); typing = null;
+  const made = fresh("l");
+  document.activeElement.blur(); selected = made;
+  change(p => {
+    const at = p.lines.findIndex(l => l.id === lineId), first = p.lines[at];
+    p.lines.splice(at + 1, 0, {...first, id: made, text: right, say: "", ...halves[1]});
+    Object.assign(first, {text: left, say: "", pause: animated() ? 0 : 0.2, ...halves[0]});
+  });
+}
+function moveLine(lineId, by) {
+  flush();
+  change(p => {
+    const from = p.lines.findIndex(l => l.id === lineId), to = from + by;
+    if (to < 1 || to >= p.lines.length) return;
+    p.lines.splice(to, 0, ...p.lines.splice(from, 1));
+  });
+}
+function removeLine(lineId) {
+  flush();
+  if (P.lines.length < 3) { note("A video needs at least one line after the title.", true); return; }
+  const at = P.lines.findIndex(l => l.id === lineId), before = P.lines[at - 1].id;
+  selected = before;
+  change(p => {
+    p.lines.splice(at, 1);
+    for (const row of p.items) if (row.line === lineId) { row.line = before; row.offset = 0; }
+  });
+}
+
+// --- Panels -----------------------------------------------------------------------------------
+
+const TABS = {selected: "Selected", style: "Style", sound: "Sound", post: "Post"};
+function renderTabs() {
+  $("tabs").replaceChildren(...Object.entries(TABS).map(([key, name]) => el("button", {
+    role: "tab", ariaSelected: String(tab === key), textContent: name,
+    onclick: () => { flush(); tab = key; renderTabs(); renderPanel(); }})));
+}
+
+const value = path => path.split(".").reduce((part, key) => part[key], P);
+function assign(target, path, next) {
+  const keys = path.split("."), last = keys.pop();
+  keys.reduce((part, key) => part[key], target)[last] = next;
+}
+const field = (name, control, shown = "") => el("label", {className: "field"},
+  el("span", {}, name, el("output", {textContent: shown})), control);
+
+/** `find` gives the object to change inside a project: the project itself, a line or an item. */
+function maker(find) {
+  const now = path => path.split(".").reduce((part, key) => part[key], find(P));
+  const put = (path, next) => change(p => assign(find(p), path, next), path + selected);
+  return {
+    slider(name, path, min, max, stepBy, show = v => v) {
+      const input = el("input", {type: "range", min, max, step: stepBy, value: now(path)});
+      const wrap = field(name, input, show(now(path)));
+      input.oninput = () => { wrap.querySelector("output").textContent = show(+input.value); put(path, +input.value); };
+      return wrap;
+    },
+    check: (name, path) => el("label", {className: "check"},
+      el("input", {type: "checkbox", checked: now(path), onchange: e => put(path, e.target.checked)}), name),
+    choose(name, path, options) {
+      const current = now(path);
+      const list = options.some(([v]) => v === current) ? options : [[current, current], ...options];
+      const input = el("select", {onchange: e => put(path, e.target.value)},
+        ...list.map(([v, text]) => el("option", {value: v, textContent: text, selected: v === current})));
+      return field(name, input);
+    },
+    words(name, path, rows = 1, hint = "") {
+      const input = el("textarea", {rows, value: now(path), placeholder: hint, onblur: flush,
+        oninput: () => { const text = input.value; type(path + selected, p => assign(find(p), path, text)); }});
+      return field(name, input);
+    },
+    color: (name, path, fallback) => field(name, el("div", {className: "pair"},
+      el("input", {type: "color", value: now(path) || fallback, oninput: e => put(path, e.target.value)}),
+      now(path) && fallback ? el("button", {textContent: "Use palette", onclick: () => put(path, "")}) : null)),
+  };
+}
+
+const seconds = v => `${(+v).toFixed(2)} s`, percent = v => `${Math.round(v * 100)}%`;
+const speedName = v => `${(+v).toFixed(2)}×`;
+const plain = names => names.map(name => [name, name]);
+const REGION = {a: "American", b: "British"};
+const voiceName = v => {
+  const [kind, name] = v.split("_");
+  return `${name[0].toUpperCase()}${name.slice(1)} (${REGION[kind[0]] ?? ""} ${kind[1] === "f" ? "female" : "male"})`;
+};
+const voices = () => S.choices.voices.map(v => [v, voiceName(v)]);
+
+const SETS = {standup: "On stage", podcast: "In the studio"};
+const capital = text => text[0].toUpperCase() + text.slice(1);
+const named = names => names.map(name => [name, capital(name)]);
+
+/** How each person in an animated clip looks. */
+const castPanel = () => P.recording.cast.flatMap((person, i) => {
+  const make = maker(p => p.recording.cast[i]), looks = S.choices.looks;
+  return [el("h3", {textContent: P.recording.cast.length > 1 ? personName(person.id) : "The comedian"}),
+    make.choose("Hair", "hair", named(looks.hair)), make.color("Hair color", "hair_color"),
+    make.color("Skin", "skin"), make.choose("Beard", "beard", named(looks.beards)),
+    make.choose("Glasses", "glasses", named(looks.glasses)), make.choose("Clothes", "top", named(looks.clothes)),
+    make.color("Clothes color", "top_color"), make.choose("Build", "build", named(looks.builds))];
+});
+
+function renderPanel() {
+  const panel = $("panel"), active = document.activeElement;
+  // Rebuilding under someone's cursor would throw them out of the field they are using.
+  const key = tab + selected;
+  if (panel.dataset.key === key && panel.contains(active) && active.matches("input:not([type=checkbox]), textarea")) return;
+  panel.dataset.key = key;
+  panel.replaceChildren(...PANELS[tab]().filter(Boolean));
+}
+
+const PANELS = {
+  selected() {
+    const row = line(selected);
+    if (row) {
+      const make = maker(p => p.lines.find(l => l.id === selected)), title = row.speaker === "title";
+      if (animated() && title) return [el("h3", {textContent: "Title"}),
+        el("p", {className: "soft", style: {margin: 0}}, "Shown over the first seconds. It is not spoken.")];
+      if (animated()) return [
+        el("h3", {textContent: `Line ${P.lines.indexOf(row)}`}),
+        P.recording.cast.length > 1 ? make.choose("Who says it", "speaker", P.recording.cast.map(p => [p.id, personName(p.id)])) : null,
+        make.choose("Where", "shot.place", [["", SETS[P.recording.set]], ...named(S.choices.looks.places)]),
+        make.choose("Their mood", "shot.mood", named(S.choices.looks.moods)),
+        ...(row.shot.place ? [
+          make.choose("Holding", "shot.prop", [["", "Nothing"], ...named(S.choices.looks.props)]),
+          make.choose("Who else is there", "shot.other", [["", "Nobody"], ...named(S.choices.looks.others)]),
+          row.shot.other ? make.choose("Whose lips move", "shot.voice", [["self", "The person talking"], ["other", capital(row.shot.other)]]) : null,
+        ] : []),
+        make.slider("Pause after", "pause", 0, 3, 0.05, seconds),
+        el("p", {className: "soft", style: {margin: 0}},
+          "Changing the words only changes the captions. Deleting a line cuts it out of the sound. Press Enter inside a line to split it in two."),
+      ];
+      return [
+        el("h3", {textContent: title ? "Title" : `Line ${P.lines.indexOf(row)}`}),
+        P.format === "chat" && !title ? make.choose("Sent by", "speaker", [["me", "Me"], ["them", P.contact]]) : null,
+        make.slider("Pause after", "pause", 0, 3, 0.05, seconds),
+        make.choose("Voice", "voice", [["", "Same as the video"], ...voices()]),
+        make.slider("Speed", "speed", 0, 1.6, 0.02, v => +v < 0.5 ? "Same as the video" : speedName(v)),
+        make.words("Say it differently", "say", 2, "Only if a word is mispronounced"),
+        el("p", {className: "soft", style: {margin: 0}},
+          "Press Enter inside a line to split it in two."),
+      ];
+    }
+    const it = item(selected);
+    if (!it) return [el("p", {className: "soft"}, "Select a line or something on the timeline.")];
+    const make = maker(p => p.items.find(i => i.id === selected));
+    const remove = el("button", {textContent: "Delete", onclick: removeItem});
+    const place = [make.slider("Left and right", "x", 0, W, 5), make.slider("Up and down", "y", 0, H, 5)];
+    if (it.kind === "text") return [el("h3", {textContent: "Text"}), make.words("Words", "text", 2),
+      make.slider("Size", "size", 30, 220, 2), make.color("Color", "color"), make.check("Colored label", "box"),
+      make.slider("Shown for", "length", 0.2, 15, 0.1, seconds), ...place, remove];
+    if (it.kind === "media") return [el("h3", {textContent: it.file}), make.check("Fill the screen, behind the words", "full"),
+      it.full ? null : make.slider("Width", "width", 60, 1400, 10),
+      make.slider("Shown for", "length", 0.2, 30, 0.1, seconds), ...(it.full ? [] : place), remove];
+    return [el("h3", {textContent: "Sound"}),
+      make.choose("Sound", "sound", [...plain(Object.keys(S.choices.sounds)), ...plain(S.choices.music)]),
+      make.slider("Volume", "volume", 0, 2, 0.05, percent), make.slider("Length", "length", 0.2, 15, 0.1, seconds), remove];
+  },
+  style() {
+    const make = maker(p => p), palette = P.look.palette;
+    const words = P.format !== "chat", cartoon = animated();
+    return [
+      el("h3", {textContent: "Colors"}),
+      el("div", {className: "swatches"}, ...Object.entries(S.choices.palettes).map(([name, colors]) =>
+        el("button", {ariaPressed: String(name === palette), onclick: () => change(p => p.look.palette = name)},
+          el("i", {}, ...colors.map(c => el("b", {style: {background: c}}))), name))),
+      words ? el("h3", {textContent: "Captions"}) : null,
+      ...(words ? [make.check("Show captions", "captions.show"),
+        make.slider("Size", "captions.size", 50, 180, 2),
+        make.slider("Up and down", "captions.y", 150, 1800, 10),
+        make.slider("Words at a time", "captions.words", 1, 6, 1),
+        make.color("Spoken word", "captions.color", S.choices.palettes[palette][2]),
+        make.check("Capital letters", "captions.upper")] : []),
+      ...(cartoon ? castPanel() : []),
+      el("h3", {textContent: cartoon ? "Picture" : "Background"}),
+      cartoon ? make.choose("The set", "recording.set", Object.entries(SETS))
+        : make.choose("Plays behind", "look.background", [...plain(S.choices.scenes), ...plain(S.choices.clips)]),
+      cartoon ? make.words("Credit shown on screen", "recording.credit") : el("div", {className: "pair"},
+        el("button", {textContent: "Add a clip", onclick: () => pick("video/*,.mkv", name => change(p => p.look.background = name))}),
+        S.choices.scenes.includes(P.look.background) ? el("button", {textContent: "Shuffle",
+          onclick: () => change(p => p.look.seed = Math.floor(Math.random() * 1e9))}) : null),
+      make.slider("Darken", "look.dim", 0, 0.85, 0.05, percent),
+      make.slider("Zoom on each line", "look.zoom", 0, 0.25, 0.01, percent),
+      make.check("Progress bar", "look.progress"),
+      el("h3", {textContent: "Title card"}),
+      make.check("Show the title card", "card.show"),
+      make.slider("Up and down", "card.y", 200, 1700, 10),
+      P.format === "chat" ? make.words("Name at the top of the chat", "contact") : null,
+    ];
+  },
+  sound() {
+    const make = maker(p => p);
+    return [
+      el("h3", {textContent: animated() ? "Recording" : "Voice"}),
+      animated() ? null : make.choose(P.format === "chat" ? "My voice" : "Narrator", "voices.narrator", voices()),
+      P.format === "chat" ? make.choose(`${P.contact}'s voice`, "voices.them", voices()) : null,
+      animated() ? null : make.slider("Speed", "speed", 0.7, 1.6, 0.02, speedName),
+      make.slider("Volume", "sound.voice_volume", 0, 2, 0.05, percent),
+      el("h3", {textContent: "Music"}),
+      make.choose("Track", "sound.music", [["", "None"], ...plain(S.choices.music)]),
+      el("button", {textContent: "Add a track", onclick: () => pick("audio/*", name => change(p => p.sound.music = name))}),
+      make.slider("Volume", "sound.music_volume", 0, 1, 0.02, percent),
+      el("p", {className: "soft", style: {margin: 0}},
+        "Music dips while someone speaks. Only use tracks you have the rights to."),
+    ];
+  },
+  post() {
+    const make = maker(p => p);
+    const tags = el("textarea", {rows: 3, value: P.post.hashtags.join(" "), onblur: flush,
+      oninput: () => { const list = tags.value.split(/[\s,#]+/).filter(Boolean); type("tags", p => p.post.hashtags = list); }});
+    return [make.words("Instagram caption", "post.caption", 6), field(`Hashtags, up to ${S.choices.hashtags}`, tags),
+      el("p", {className: "soft", style: {margin: 0}},
+        "Approved videos are posted at this account's next posting time.")];
+  },
+};
+
+// --- Things on the timeline -------------------------------------------------------------------
+
+/** Items hang from a line, so they stay with their moment when earlier lines change. */
+function anchor(at) {
+  at = Math.floor(at * 30 + 0.01) / 30;
+  let index = 0;
+  P.lines.forEach((_, i) => { if (S.lines[i] && S.lines[i].start <= at + 0.001) index = i; });
+  return {line: P.lines[index].id, offset: +(at - S.lines[index].start).toFixed(3)};
+}
+function addItem(row) {
+  flush();
+  const made = fresh("i"), at = anchor(time);
+  selected = made; tab = "selected";
+  change(p => p.items.push({id: made, ...at, ...row}));
+}
+function removeItem() {
+  const gone = selected;
+  selected = item(gone).line;
+  change(p => p.items = p.items.filter(i => i.id !== gone));
+}
+$("add-text").onclick = () => addItem({kind: "text", text: "Your text", length: 2, x: 540, y: 960, size: 84, box: true, color: S.choices.palettes[P.look.palette][2]});
+$("add-sound").onclick = () => addItem({kind: "sound", sound: "whoosh", length: S.choices.sounds.whoosh, volume: 0.6});
+$("add-media").onclick = () => pick("image/png,image/jpeg,image/webp,video/*,.mkv",
+  name => addItem({kind: "media", file: name, full: /\.(mp4|mov|mkv|webm)$/i.test(name), length: 3, x: 540, y: 960, width: 600}));
+$("polish").onclick = () => ask("polish");
+
+function pick(accept, then) {
+  const picker = $("picker");
+  picker.accept = accept; picker.value = "";
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    note(`Adding ${file.name}…`);
+    try { then((await api("POST", `/api/media?name=${encodeURIComponent(file.name)}`, file)).name); $("note").hidden = true; }
+    catch (error) { note(error.message, true); }
+  };
+  picker.click();
+}
+
+let perSecond = 10;
+function renderTimeline() {
+  const total = S.seconds;
+  perSecond = Math.max(4, ($("scroll").clientWidth - 24) / total) * +$("scale").value;
+  const px = t => t * perSecond + "px";
+  $("lanes").style.width = total * perSecond + 20 + "px";
+  const every = [1, 2, 5, 10, 20].find(n => n * perSecond > 48) ?? 30;
+  $("ruler").replaceChildren(...Array.from({length: Math.floor(total / every) + 1}, (_, i) =>
+    el("span", {style: {left: px(i * every)}}, clock(i * every, false))));
+
+  const story = [];
+  P.lines.forEach((row, i) => {
+    const at = S.lines[i];
+    if (!at) return;
+    story.push(el("button", {className: "block" + (row.id === selected ? " on" : ""), textContent: row.text, title: row.text,
+      style: {left: px(at.start), width: Math.max(4, (at.end - at.start) * perSecond - 1) + "px", background: "var(--story)"},
+      onclick: () => { select(row.id); seek(at.start); }}));
+    const gap = el("div", {className: "gap", title: "Drag to change the pause",
+      style: {left: px(at.end), width: Math.max(3, row.pause * perSecond) + "px"}});
+    drag(gap, () => row.pause, (from, moved) => {
+      const next = clamp(from + moved, 0, 5);
+      change(p => { p.lines[i].pause = +next.toFixed(2); }, "pause" + row.id);
+    });
+    story.push(gap);
+  });
+  $("lane-story").replaceChildren(...story);
+
+  for (const kind of ["text", "media", "sound"]) {
+    $("lane-" + kind).replaceChildren(...P.items.filter(it => it.kind === kind).map(it => {
+      const at = P.lines.findIndex(row => row.id === it.line);
+      const start = Math.max(0, (S.lines[at]?.start ?? 0) + it.offset);
+      const grip = el("span", {className: "grip"});
+      const node = el("div", {className: "block item" + (it.id === selected ? " on" : ""), tabIndex: 0,
+        style: {left: px(start), width: Math.max(12, it.length * perSecond) + "px", background: `var(--${kind})`}},
+        it.text ?? it.file ?? it.sound, grip);
+      const pickIt = () => { if (selected !== it.id) { selected = it.id; tab = "selected"; renderTabs(); renderPanel(); renderScript(); } };
+      node.onfocus = pickIt;
+      drag(node, () => start, (from, moved) => {
+        const next = anchor(clamp(from + moved, 0, S.seconds - 0.1));
+        change(p => Object.assign(p.items.find(i => i.id === it.id), next), "move" + it.id);
+      }, pickIt);
+      drag(grip, () => it.length, (from, moved) =>
+        change(p => { p.items.find(i => i.id === it.id).length = +clamp(from + moved, 0.2, 180).toFixed(2); }, "size" + it.id), pickIt);
+      return node;
+    }));
+  }
+  $("lane-music").replaceChildren(...(P.sound.music ? [el("button", {className: "block", textContent: P.sound.music,
+    style: {left: 0, width: px(total), background: "var(--music)"}, onclick: () => { tab = "sound"; renderTabs(); renderPanel(); }})] : []));
+  moveHead();
+}
+
+/** Drags outlive the element they began on, because each change redraws the timeline. */
+function drag(node, begin, move, start) {
+  node.addEventListener("pointerdown", event => {
+    if (event.button) return;
+    event.stopPropagation(); event.preventDefault();
+    document.activeElement.blur(); flush(); start?.();
+    const from = begin(), x = event.clientX, scale = perSecond;
+    let moved = false;
+    const onMove = e => { if (moved || Math.abs(e.clientX - x) > 3) { moved = true; move(from, (e.clientX - x) / scale); } };
+    const stop = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", stop); removeEventListener("pointercancel", stop); if (P) renderTimeline(); };
+    addEventListener("pointermove", onMove); addEventListener("pointerup", stop); addEventListener("pointercancel", stop);
+  });
+}
+
+$("ruler").onpointerdown = event => {
+  const go = e => seek((e.clientX - $("ruler").getBoundingClientRect().left) / perSecond);
+  const stop = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", stop); removeEventListener("pointercancel", stop); };
+  go(event);
+  addEventListener("pointermove", go); addEventListener("pointerup", stop); addEventListener("pointercancel", stop);
+};
+$("scale").oninput = renderTimeline;
+addEventListener("resize", () => P && renderTimeline());
+
+// --- Preview ----------------------------------------------------------------------------------
+
+const audio = new Audio();
+let soundKey = "", soundLoading = null;
+
+function clock(t, tenths = true) {
+  const whole = Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+  return tenths ? whole + "." + Math.floor(t * 10 % 10) : whole;
+}
+
+function loadSound() {
+  const key = id + S.sound_key;
+  if (key === soundKey) return Promise.resolve();
+  if (soundLoading?.key === key) return soundLoading.done;
+  const done = (async () => {
+    const reply = await fetch(`${base()}/sound`);
+    if (!reply.ok) throw new Error((await reply.json()).error);
+    const blob = await reply.blob();
+    if (soundLoading?.key !== key) return;
+    URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(blob);
+    soundKey = key;
+  })().finally(() => { if (soundLoading?.key === key) soundLoading = null; });
+  soundLoading = {key, done};
+  done.catch(error => note(error.message, true));
+  return done;
+}
+
+async function play() {
+  flush();
+  $("toggle").textContent = "Loading"; $("toggle").disabled = true;
+  try {
+    while (sending) await new Promise(done => setTimeout(done, 50));
+    if (!P) return;
+    await loadSound();
+    audio.currentTime = time >= S.seconds - 0.1 ? 0 : time;
+    await audio.play();
+    playing = true;
+  } catch (error) { note(error.message, true); }
+  finally { $("toggle").disabled = false; $("toggle").textContent = playing ? "Pause" : "Play"; }
+}
+function pause() { audio.pause(); playing = false; $("toggle").textContent = "Play"; }
+audio.onended = pause;
+$("toggle").onclick = () => playing ? pause() : play();
+
+function seek(t) {
+  time = clamp(t, 0, Math.max(0, S.seconds - 0.034));
+  if (playing) audio.currentTime = time;
+  moveHead();
+}
+
+function moveHead() {
+  $("clock").textContent = `${clock(time)} / ${clock(S.seconds)}`;
+  $("head").style.left = time * perSecond + "px";
+  if (playing) {
+    const box = $("scroll"), x = time * perSecond;
+    if (x < box.scrollLeft || x > box.scrollLeft + box.clientWidth - 40) box.scrollLeft = x - 60;
+  }
+  let now = 0;
+  S.lines.forEach((at, i) => { if (at.start <= time + 0.01) now = i; });
+  [...$("script").children].forEach((node, i) => node.classList.toggle("now", i === now));
+}
+
+/** Ask for the frame at the current moment, again and again. Slow frames are skipped, never late. */
+let pumping = false;
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  const paper = $("picture").getContext("2d");
+  let shown = "";
+  while (id) {
+    if (playing) { time = Math.min(audio.currentTime, S.seconds); moveHead(); }
+    const want = `${id}/${Math.floor(time * 30 + 0.001)}/${version}`;
+    if (want === shown || document.hidden) { await new Promise(requestAnimationFrame); continue; }
+    try {
+      const reply = await fetch(`${base()}/frame?t=${time + 0.001}`);
+      if (!reply.ok) throw new Error((await reply.json()).error);
+      const image = await createImageBitmap(await reply.blob());
+      paper.drawImage(image, 0, 0); image.close();
+      marks();
+    } catch (error) { if (id) { note(error.message, true); await new Promise(done => setTimeout(done, 1500)); } }
+    shown = want;
+  }
+  pumping = false;
+}
+
+/** The outline around the selected item, and the parts Instagram covers. */
+function marks() {
+  const g = $("marks").getContext("2d");
+  g.clearRect(0, 0, 540, 960);
+  if (!S) return;
+  if ($("zone").checked) {
+    g.fillStyle = "rgba(255,60,60,.28)";
+    g.fillRect(0, 0, 540, S.safe[0] / 2);
+    g.fillRect(0, S.safe[1] / 2, 540, 960 - S.safe[1] / 2);
+  }
+  const it = item(selected), size = S.boxes[selected];
+  if (!it || !size || it.full || !visible(it)) return;
+  g.strokeStyle = "#fff"; g.lineWidth = 2; g.setLineDash([7, 5]);
+  g.strokeRect(it.x / 2 - size[0] / 4 - 4, it.y / 2 - size[1] / 4 - 4, size[0] / 2 + 8, size[1] / 2 + 8);
+}
+$("zone").onchange = marks;
+const visible = it => S.items[it.id] && S.items[it.id][0] <= time + 0.034 && time < S.items[it.id][1];
+
+/** What can be dragged at a point on the picture: an item, the title card or the captions. */
+function under(x, y) {
+  for (const it of [...P.items].reverse()) {
+    const size = S.boxes[it.id];
+    if (size && !it.full && visible(it) && Math.abs(x - it.x) < size[0] / 2 + 20 && Math.abs(y - it.y) < size[1] / 2 + 20)
+      return {find: p => p.items.find(i => i.id === it.id), id: it.id, across: true};
+  }
+  if (P.card.show && time < S.lines[0].end) return Math.abs(y - P.card.y) < 260 ? {find: p => p.card} : null;
+  if (P.format !== "chat" && P.captions.show && Math.abs(y - P.captions.y) < P.captions.size)
+    return {find: p => p.captions};
+  return null;
+}
+function point(event) {
+  const box = $("marks").getBoundingClientRect();
+  return [(event.clientX - box.left) / box.width * W, (event.clientY - box.top) / box.height * H];
+}
+$("marks").onpointermove = event => { if (P) $("marks").style.cursor = under(...point(event)) ? "move" : ""; };
+$("marks").onpointerdown = event => {
+  const [x, y] = point(event), target = under(x, y);
+  if (!target) return;
+  event.preventDefault(); document.activeElement.blur(); pause(); flush();
+  if (target.id) select(target.id); else { tab = "style"; renderTabs(); renderPanel(); }
+  const from = {...target.find(P)}, key = "drag" + Date.now();
+  const move = e => {
+    const [nx, ny] = point(e);
+    change(p => {
+      const thing = target.find(p);
+      thing.y = Math.round(clamp(from.y + ny - y, 0, H));
+      if (target.across) {
+        const next = clamp(from.x + nx - x, 0, W);
+        thing.x = Math.round(Math.abs(next - 540) < 18 ? 540 : next);  // settles in the middle
+      }
+    }, key);
+  };
+  const stop = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", stop); removeEventListener("pointercancel", stop); };
+  addEventListener("pointermove", move); addEventListener("pointerup", stop); addEventListener("pointercancel", stop);
+};
+
+// --- Typed changes, saving and keys -----------------------------------------------------------
+
+async function ask(text) {
+  flush();
+  if (!text || busy) return false;
+  while (sending) await new Promise(done => setTimeout(done, 50));
+  busy = true; busyMark();
+  const before = JSON.stringify(P), target = id;
+  try {
+    const state = await api("POST", `${base()}/typed`, {text});
+    if (id !== target) return false;
+    if (JSON.stringify(state.project) !== before) { past.push(before); future = []; lastKey = ""; }
+    take(state);
+    if (!line(selected) && !item(selected)) selected = P.lines[0].id;
+    render(); note(state.note); if (!playing) loadSound();
+    return true;
+  } catch (error) { note(error.message, true); return false; }
+  finally { busy = false; if (id) busyMark(); }
+}
+$("ask").onsubmit = async event => {
+  event.preventDefault();
+  if (await ask($("words").value.trim())) $("words").value = "";
+};
+
+async function save(approve) {
+  flush(); pause();
+  while (sending) await new Promise(done => setTimeout(done, 50));
+  busy = true; busyMark();
+  const target = id;
+  try {
+    let job = await api("POST", `${base()}/export`, {approve});
+    while (job.state === "working") {
+      if (id === target) $("saved").textContent = `Saving ${Math.round(job.done * 100)}%`;
+      await new Promise(done => setTimeout(done, 400));
+      job = await api("GET", `/api/edit/${target}/export`);
+    }
+    if (job.state === "failed") throw new Error(job.error);
+    note(approve ? "Saved and approved. It will go out at the next posting time." : "Saved. The new version is waiting for your approval.");
+    if (id === target) { const state = await api("GET", base()); if (id === target) { take(state); render(); } }
+  } catch (error) { note(error.message, true); }
+  finally { busy = false; if (id) busyMark(); }
+}
+$("save").onclick = () => save(false);
+$("approve").onclick = () => save(true);
+$("undo").onclick = () => step(past, future);
+$("redo").onclick = () => step(future, past);
+$("back").onclick = () => location.hash = "";
+
+addEventListener("keydown", event => {
+  if (!P) return;
+  const inField = event.target.matches("input:not([type=range]):not([type=checkbox]), textarea, select");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if (inField && typing) return;
+    event.preventDefault();
+    event.shiftKey ? step(future, past) : step(past, future);
+  } else if (!inField && event.key === "/") { event.preventDefault(); $("words").focus(); }
+  else if (inField || event.ctrlKey || event.metaKey || event.altKey) return;
+  else if (event.key === " " && !event.target.matches("button")) { event.preventDefault(); $("toggle").click(); }
+  else if (event.key === "ArrowLeft" && event.target.type !== "range") seek(time - (event.shiftKey ? 1 : 1 / 30));
+  else if (event.key === "ArrowRight" && event.target.type !== "range") seek(time + (event.shiftKey ? 1 : 1 / 30));
+  else if ((event.key === "Delete" || event.key === "Backspace") && item(selected)) removeItem();
+});
+addEventListener("beforeunload", flush);
+
+function route() {
+  closeVideo();
+  const wanted = location.hash.slice(1);
+  /^\d+$/.test(wanted) ? openVideo(+wanted) : showHome();
+}
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>

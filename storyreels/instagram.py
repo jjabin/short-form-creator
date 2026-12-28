@@ -11,6 +11,17 @@ from pathlib import Path
 
 import httpx
 
+METRICS = (
+    "views",
+    "reach",
+    "likes",
+    "comments",
+    "saved",
+    "shares",
+    "ig_reels_avg_watch_time",
+    "reels_skip_rate",
+)
+
 
 class InstagramError(Exception):
     """Instagram refused the request, so nothing was posted by it."""
@@ -94,6 +105,18 @@ class Instagram:
             return body["id"]
         except (httpx.HTTPError, KeyError) as error:
             raise Uncertain(f"no clear answer to the publish call: {error}") from error
+
+    def insights(self, media_id: str) -> dict[str, float]:
+        """How a Reel is doing. Metrics Instagram has no data for yet are left out."""
+        body = self._call(
+            "GET", f"{self.version}/{media_id}/insights", params={"metric": ",".join(METRICS)}
+        )
+        found = {}
+        for item in body.get("data") or []:
+            values = item.get("values") or [{}]
+            if isinstance(values[0].get("value"), (int, float)):
+                found[item["name"]] = values[0]["value"]
+        return found
 
     def link(self, media_id: str) -> str:
         body = self._call("GET", f"{self.version}/{media_id}", params={"fields": "permalink"})
