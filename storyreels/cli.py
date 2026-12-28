@@ -1,4 +1,4 @@
-"""Command line: storyreels make | queue | approve | reject | retry | publish | run | check"""
+"""Command line: storyreels make | queue | approve | reject | retry | publish | run | meet | plan | check"""
 
 import argparse
 import shutil
@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from . import config, story, voice
 from .instagram import Instagram, InstagramError, Uncertain
 from .pipeline import Pipeline
+from .team import NAMES, tally
 
 
 def parser() -> argparse.ArgumentParser:
@@ -38,6 +39,12 @@ def parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="post what is due and refill every queue")
     run.add_argument("--watch", action="store_true", help="keep running, checking every 5 minutes")
+
+    commands.add_parser("meet", help="have the team meet now and make a new plan")
+
+    plan = commands.add_parser("plan", help="show the team's plan and the results so far")
+    plan.add_argument("--talk", action="store_true", help="also show what each expert said")
+    plan.add_argument("--post", type=int, help="show what the experts said about one video")
 
     commands.add_parser("check", help="check the setup without posting anything")
     return root
@@ -70,6 +77,39 @@ def check(cfg: config.Config) -> bool:
     return ok
 
 
+def show_plan(pipeline: Pipeline, talk: bool) -> None:
+    board = pipeline.board
+    meeting = board.last_meeting(agreed=True)
+    if not meeting:
+        print("There is no plan yet. Run: storyreels meet")
+        return
+    plan = board.plan()
+    if talk:
+        for line in board.talk(meeting=meeting["id"]):
+            print(f"{NAMES[line['speaker']]}: {line['text']}\n")
+    print(f"Plan from {datetime.fromtimestamp(meeting['started']):%Y-%m-%d %H:%M}")
+    print(plan["summary"])
+    for heading in ("settled", "lessons"):
+        for line in plan[heading]:
+            print(f"  {heading}: {line}")
+    for name, part in plan["accounts"].items():
+        print(f"\n{name}: {part['stands_for']}")
+        if name in pipeline.config.accounts:
+            times = pipeline.post_times(pipeline.config.accounts[name])
+            print(f"  posts at {', '.join(times) or 'no set times'}")
+        for video in part["videos"]:
+            label = " / ".join(
+                filter(None, (video["area"], video["style"], video.get("character")))
+            )
+            print(f"  [{label}] {video['hook']}\n      {video['premise']}")
+            if video.get("blend"):
+                print(f"      Blended from: {' + '.join(video['blend'])}")
+    results = tally(pipeline.store.posts(None, "published"), board.results())
+    print("\nResults so far (middle values)" if results else "\nNo results yet")
+    for key, row in results.items():
+        print(f"  {key}: " + ", ".join(f"{k.replace('_', ' ')} {v:g}" for k, v in row.items()))
+
+
 def run(args: argparse.Namespace) -> int:
     cfg = config.load(args.config)
     if args.command == "check":
@@ -100,6 +140,17 @@ def run(args: argparse.Namespace) -> int:
         return 1 if failed else 0
     elif args.command == "publish":
         print(f"Posted. {pipeline.publish(args.id)}")
+    elif args.command == "meet":
+        if not pipeline.team:
+            raise config.ConfigError("there is no team in config.yaml. Add a line: team: {}")
+        pipeline.team.meet(datetime.now(timezone.utc))
+        show_plan(pipeline, talk=True)
+    elif args.command == "plan":
+        if args.post:
+            for line in pipeline.board.talk(post=args.post):
+                print(f"{NAMES[line['speaker']]}: {line['text']}")
+        else:
+            show_plan(pipeline, args.talk)
     elif args.command == "run":
         while True:
             for note in pipeline.tick(datetime.now(timezone.utc)):

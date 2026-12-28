@@ -106,10 +106,12 @@ def caption_image(words: list[str], active: int, color: tuple[int, int, int]) ->
 class Captions:
     """Two or three words at a time, with the spoken one highlighted."""
 
-    def __init__(self, spoken: list[Spoken], color: tuple[int, int, int], y: int = CAPTION_Y):
+    def __init__(
+        self, spoken: list[Spoken], color: tuple[int, int, int], y: int = CAPTION_Y, words: int = 3
+    ):
         self.y = y
         self.events = []  # start, end, image, whether it opens a new group
-        groups = [group for line in spoken for group in group_words(line.words)]
+        groups = [group for line in spoken for group in group_words(line.words, words)]
         for g, group in enumerate(groups):
             texts = [word.text for word in group]
             upcoming = groups[g + 1][0].start if g + 1 < len(groups) else group[-1].end + 0.6
@@ -290,4 +292,4 @@ def build(story, account, spoken: list[Spoken]) -> list:
     card = HookCard(spoken[0], account.handle, color)
     if story.format == "chat":
         return [Chat(story.contact, spoken, color), card]
-    return [Captions(spoken[1:], highlight), card]
+    return [Captions(spoken[1:], highlight, words=account.caption_words), card]

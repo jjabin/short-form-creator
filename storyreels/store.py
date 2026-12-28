@@ -90,6 +90,10 @@ class Store:
         query = "SELECT 1 FROM posts WHERE account = ? AND slot = ?"
         return self.db.execute(query, (account, slot)).fetchone() is not None
 
+    def slots_used(self, account: str, day: str) -> int:
+        query = "SELECT COUNT(*) FROM posts WHERE account = ? AND slot LIKE ?"
+        return self.db.execute(query, (account, f"{day}%")).fetchone()[0]
+
     def titles(self, limit: int = 60) -> list[str]:
         """Recent titles on every account, so no two accounts tell the same story."""
         rows = self.db.execute("SELECT title FROM posts ORDER BY id DESC LIMIT ?", (limit,))
