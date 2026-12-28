@@ -62,6 +62,14 @@ separately so you can see whether blended stories do better. The viral expert al
 story, film or joke a draft is too close to and sends it back. That relies on what the model knows, so
 it is a filter and not a guarantee.
 
+Two more optional settings per account, both removable at any time:
+
+- `characters` is a list of recurring people you invent. Every story is about one of them, and the
+  writer is reminded of their earlier stories so nothing contradicts. The names in the example config
+  are placeholders to replace with your own.
+- `seconds: [61, 90]` aims for that length. Voices differ in pace, so it learns from each account's own
+  videos. `storyreels run` tells you when a video still lands outside the range.
+
 ## Install
 
 You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html).

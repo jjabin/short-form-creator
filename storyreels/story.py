@@ -34,6 +34,7 @@ class Story:
     hashtags: list[str] = field(default_factory=list)
     area: str = ""
     style: str = ""
+    character: str = ""
     blend: list[str] = field(default_factory=list)  # the two ideas it was made from
 
     def to_json(self) -> str:
@@ -52,7 +53,9 @@ def _clean(text: object) -> str:
     return re.sub(r"\s+([,.!?])", r"\1", " ".join(text.split()))
 
 
-def parse(raw: dict, check_length: bool = True) -> Story:
+def parse(
+    raw: dict, check_length: bool = True, limits: tuple[int, int] = (MIN_WORDS, MAX_WORDS)
+) -> Story:
     """Turn a model reply, a saved story or a hand-written file into a Story."""
     if not isinstance(raw, dict):
         raise StoryError("the story is not a JSON object")
@@ -77,8 +80,8 @@ def parse(raw: dict, check_length: bool = True) -> Story:
     if len(lines) < 3:
         raise StoryError("the story needs at least 3 lines")
     words = sum(len(line.text.split()) for line in lines)
-    if check_length and not MIN_WORDS <= words <= MAX_WORDS:
-        raise StoryError(f"the story has {words} words; it needs {MIN_WORDS} to {MAX_WORDS}")
+    if check_length and not limits[0] <= words <= limits[1]:
+        raise StoryError(f"the story has {words} words; it needs {limits[0]} to {limits[1]}")
     if fmt == "chat" and len({line.speaker for line in lines}) < 2:
         raise StoryError("a chat needs messages from both people")
 
@@ -92,6 +95,7 @@ def parse(raw: dict, check_length: bool = True) -> Story:
         hashtags=[tag for tag in tags if tag][:HASHTAG_LIMIT],
         area=str(raw.get("area") or ""),
         style=str(raw.get("style") or ""),
+        character=str(raw.get("character") or ""),
         blend=[str(idea) for idea in raw.get("blend") or []],
     )
 
@@ -119,14 +123,23 @@ SHAPES = {
     "narrated": """JSON shape:
 {"format": "narrated", "title": "...", "lines": ["...", "..."],
  "caption": "one or two sentences that invite a comment", "hashtags": ["...", "..."]}
-Use 12 to 20 lines of one or two sentences, 130 to 190 words in total, in first person.""",
+Use COUNT lines of one or two sentences, WORDS words in total, in first person.""",
     "chat": """JSON shape:
 {"format": "chat", "title": "...", "contact": "name shown at the top of the chat",
  "lines": [{"speaker": "them", "text": "..."}, {"speaker": "me", "text": "..."}],
  "caption": "one or two sentences that invite a comment", "hashtags": ["...", "..."]}
-It is a text message conversation. Use 16 to 26 messages of 1 to 14 words, 110 to 180 words in
-total. The whole story must be clear from the messages alone.""",
+It is a text message conversation. Use COUNT messages of 1 to 14 words, WORDS words in total. The whole story must be clear from the messages alone.""",
 }
+
+# The usual number of words, and the words in a line or message.
+WORDS = {"narrated": (130, 190), "chat": (110, 180)}
+PER_LINE = {"narrated": 11, "chat": 7}
+
+
+def shape(fmt: str, words: tuple[int, int]) -> str:
+    low, high = (round(count / PER_LINE[fmt]) for count in words)
+    text = SHAPES[fmt].replace("COUNT", f"{low} to {high}")
+    return text.replace("WORDS", f"{words[0]} to {words[1]}")
 
 
 class Writer:
@@ -154,9 +167,12 @@ class Writer:
             raise StoryError(f"{self.model} returned {response.status_code}: {response.text[:300]}")
         return response.json()["choices"][0]["message"]["content"] or ""
 
-    def write(self, fmt: str, niche: str, avoid: list[str], attempts: int = 3) -> Story:
-        """Write one story, sending validation problems back to the model to fix."""
-        prompt = f"Write one new story.\nNiche: {niche}\n\n{SHAPES[fmt]}"
+    def write(self, fmt: str, niche: str, avoid: list[str], attempts: int = 3, words=None) -> Story:
+        """Write one story, sending validation problems back to the model to fix.
+
+        `words` is the fewest and most words allowed, when the video needs a certain length.
+        """
+        prompt = f"Write one new story.\nNiche: {niche}\n\n{shape(fmt, words or WORDS[fmt])}"
         if avoid:
             prompt += "\n\nAlready used, so pick a clearly different premise:\n- " + "\n- ".join(
                 avoid
@@ -164,7 +180,7 @@ class Writer:
         used = {title.casefold() for title in avoid}
 
         def usable(raw: dict) -> Story:
-            story = parse({**raw, "format": fmt})
+            story = parse({**raw, "format": fmt}, limits=words or (MIN_WORDS, MAX_WORDS))
             if story.title.casefold() in used:
                 raise StoryError("that title was already used")
             return story

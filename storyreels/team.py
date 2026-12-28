@@ -56,7 +56,7 @@ after they are planned, so prefer what will still matter by then. Skip trends th
 last line and sends it to someone. Propose concrete hooks and say what would make a person share
 each one. Suggest pairs of ideas worth blending. Name what the results say is working, and call out ideas that are bland.""",
     "marketing": """You are the MARKETING EXPERT. Keep each account recognizable, so a viewer who
-liked one Reel knows why to follow. Say what each account stands for, who it is for, which areas and
+liked one Reel knows why to follow. Say what each account stands for, which of its recurring characters to build up, who it is for, which areas and
 styles build that, and what kind of caption starts a conversation.""",
     "scheduler": """You are the SCHEDULER. Decide when each account posts and in which order.
 A study of 9.6 million posts found the most engagement on Wednesdays and Thursdays, strong evenings
@@ -81,7 +81,8 @@ LEAD = """You are the LEAD. Turn the discussion into the one plan everybody work
 open disagreement and say how. Give each account exactly the number of videos listed in NEEDED, use
 only its own areas and styles, and vary them. Two videos must never share a premise. At least as many
 videos as BLENDED lists must fuse two ideas: put both in "blend" and the fused story in "premise".
-Leave "blend" empty for the others.
+Leave "blend" empty for the others. If an account has recurring characters, every video is about one of
+them: put the name in "character".
 Reply as JSON:
 {"summary": "the plan in two or three plain sentences",
  "settled": ["a disagreement and how it was settled"],
@@ -90,6 +91,7 @@ Reply as JSON:
    "stands_for": "one sentence",
    "post_times": ["HH:MM"],
    "videos": [{"area": "...", "style": "...", "blend": ["first idea", "second idea"],
+               "character": "a recurring character's name, or empty",
                "premise": "the story in one or two sentences",
                "hook": "a title under 14 words", "why": "why a stranger would share it"}]}}}"""
 
@@ -140,7 +142,7 @@ def tally(posts: list, results: dict[int, dict]) -> dict[str, dict]:
         if "reels_skip_rate" in numbers:
             row["percent_skipped_in_3s"] = numbers["reels_skip_rate"]
         keys = [f"account {post['account']}"]
-        for kind in ("area", "style", "format"):
+        for kind in ("area", "style", "format", "character"):
             if story.get(kind):
                 keys.append(f"{post['account']} / {kind} {story[kind]}")
         kind = "blended from two ideas" if story.get("blend") else "single idea"
@@ -226,6 +228,10 @@ def check_plan(raw: dict, config: Config, needed: dict[str, int]) -> dict:
             blend = _texts(video, "blend")
             if blend and (len(blend) != 2 or blend[0].casefold() == blend[1].casefold()):
                 raise StoryError(f"{name}: blend needs two different ideas, or none")
+            character = video.get("character") or ""
+            if account.characters and character not in account.characters:
+                raise StoryError(f"{name}: character must be {' or '.join(account.characters)}")
+            idea["character"] = character if account.characters else ""
             area = area if account.areas else ""
             ideas.append({"area": area, "style": style, "blend": blend, **idea})
         if sum(bool(idea["blend"]) for idea in ideas) < blends_needed(account, needed[name]):
@@ -293,6 +299,7 @@ class Team:
                     key: f"{style.format}. {style.writing}".strip()
                     for key, style in account.styles.items()
                 },
+                "recurring_characters": account.characters,
                 "waiting_for_approval": states["review"],
                 "ready_to_post": states["approved"],
                 "posted": states["published"],
