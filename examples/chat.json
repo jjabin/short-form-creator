@@ -1,0 +1,31 @@
+{
+  "format": "chat",
+  "title": "My neighbor texted me to complain about my dog. I don't have a dog.",
+  "contact": "Neighbor 4B",
+  "lines": [
+    {"speaker": "them", "text": "Hi, it's Dana from 4B. Your dog has been barking since noon."},
+    {"speaker": "me", "text": "Hi Dana! I don't have a dog."},
+    {"speaker": "them", "text": "I can hear him through the wall."},
+    {"speaker": "me", "text": "I'm at work. My apartment is empty."},
+    {"speaker": "them", "text": "Well, someone just told him to be quiet."},
+    {"speaker": "me", "text": "What?"},
+    {"speaker": "them", "text": "A man. He called him Biscuit."},
+    {"speaker": "me", "text": "Dana, I live alone."},
+    {"speaker": "them", "text": "He sounds nice, honestly."},
+    {"speaker": "me", "text": "I'm calling the police."},
+    {"speaker": "them", "text": "Wait. He's at my door."},
+    {"speaker": "me", "text": "DO NOT OPEN IT"},
+    {"speaker": "them", "text": "I opened it."},
+    {"speaker": "me", "text": "DANA"},
+    {"speaker": "them", "text": "He brought banana bread. To say sorry for the noise."},
+    {"speaker": "me", "text": "Who IS he?"},
+    {"speaker": "them", "text": "He says he's lived in 4C for two years."},
+    {"speaker": "me", "text": "I live in 4D."},
+    {"speaker": "them", "text": "Oh."},
+    {"speaker": "them", "text": "Then who have I been sending your Christmas cards to?"},
+    {"speaker": "me", "text": "Is the banana bread good?"},
+    {"speaker": "them", "text": "Biscuit and I are not sharing."}
+  ],
+  "caption": "Justice for 4D. What would you have done? Fiction, written for this page.",
+  "hashtags": ["textstory", "funnytexts", "neighbors", "storytime"]
+}
