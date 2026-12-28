@@ -34,6 +34,7 @@ class Story:
     hashtags: list[str] = field(default_factory=list)
     area: str = ""
     style: str = ""
+    blend: list[str] = field(default_factory=list)  # the two ideas it was made from
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
@@ -91,6 +92,7 @@ def parse(raw: dict, check_length: bool = True) -> Story:
         hashtags=[tag for tag in tags if tag][:HASHTAG_LIMIT],
         area=str(raw.get("area") or ""),
         style=str(raw.get("style") or ""),
+        blend=[str(idea) for idea in raw.get("blend") or []],
     )
 
 
@@ -110,7 +112,8 @@ What makes these work:
 - No emoji, hashtags or stage directions inside the story.
 
 Limits: everything is invented. No real people, brands or tragedies, nothing sexual, no hate,
-no self-harm, no graphic violence, no medical or money advice. Do not retell a known story."""
+no self-harm, no graphic violence, no medical or money advice. Never retell or lightly change an
+existing story, film, joke, urban legend or viral post."""
 
 SHAPES = {
     "narrated": """JSON shape:
