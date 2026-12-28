@@ -93,6 +93,7 @@ def from_story(story: Story, account: Account, seed: int) -> dict:
             "format": story.format,
             "area": story.area,
             "style": story.style,
+            "blend": story.blend,
             "handle": account.handle,
             "contact": story.contact,
             "voices": {"narrator": account.voice, "them": account.second_voice},
@@ -122,6 +123,7 @@ def to_story(project: dict) -> Story:
         hashtags=project["post"]["hashtags"],
         area=project["area"],
         style=project["style"],
+        blend=project["blend"],
     )
 
 
@@ -276,6 +278,9 @@ def clean(raw: object, library: Library) -> dict:
     tags = post.get("hashtags") or []
     if not isinstance(tags, list):
         raise EditError("hashtags must be a list")
+    blend = raw.get("blend") or []
+    if not isinstance(blend, list):
+        raise EditError("blend must be a list")
     tags = [tag for tag in (re.sub(r"\W", "", str(tag)) for tag in tags) if tag]
     ids = {line["id"] for line in lines}
     account = library.account
@@ -283,6 +288,7 @@ def clean(raw: object, library: Library) -> dict:
         "format": fmt,
         "area": str(raw.get("area") or ""),
         "style": str(raw.get("style") or ""),
+        "blend": [str(idea) for idea in blend],
         "handle": str(raw.get("handle") or account.handle)[:40],
         "contact": _clean(raw.get("contact"))[:40] or "Unknown",
         "voices": {

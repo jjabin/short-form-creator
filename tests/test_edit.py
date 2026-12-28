@@ -58,6 +58,7 @@ def project():
 
 def test_a_story_survives_the_trip_through_a_project():
     made = make("chat")
+    made.area, made.blend = "horror", ["a lost dog", "a haunted lift"]
     assert edit.to_story(edit.from_story(made, ACCOUNT, 1)) == made
 
 
