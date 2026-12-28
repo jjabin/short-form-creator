@@ -29,6 +29,11 @@ accounts:
     handle: "@nightshift.stories"
     areas: [horror, mystery, scifi]
     styles: [slowburn, rules, livetexts, classic]
+    blend: 0.5                      # half the stories fuse two invented ideas into a new one
+    seconds: [61, 90]               # how long the videos should be. Delete for any length
+    characters:                     # people your stories come back to. Delete for new ones each time
+      Marlow: "Night clerk at a lost and found where things arrive before anyone loses them. Dry, tired, secretly kind. Never leaves the building."
+      Ines: "Drives the last bus of the night. Talks to every passenger, even the ones who are not really there. Afraid of nothing except tunnels."
     niche: "short first-person thrillers and creepy night-shift stories with a twist"
     voice: am_michael
     palette: ember                  # ember, ocean, candy or lime
@@ -44,6 +49,11 @@ accounts:
     handle: "@petty.texts"
     areas: [revenge, family, dating, work]
     styles: [texts, rapidfire, verdict, wrongnumber]
+    blend: 0.5
+    seconds: [61, 90]
+    characters:
+      Dee: "Thirty-one, runs a tiny bakery and never forgets a slight. Her revenge is always harmless and always involves far too much planning."
+      Uncle Ray: "Dee's uncle. Gives terrible advice with total confidence, and is somehow right one time in ten."
     niche: "funny petty revenge and family drama told with comic timing"
     voice: af_heart
     second_voice: am_puck           # the other person in chat videos

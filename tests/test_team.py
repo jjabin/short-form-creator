@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -50,6 +51,7 @@ class FakeModel:
 
     def __init__(self):
         self.prompts, self.plan, self.fixes, self.breaks = [], good_plan(), [], ""
+        self.resembles, self.words = [], 0
 
     def __call__(self, request):
         system, prompt = (m["content"] for m in json.loads(request.content)["messages"][:2])
@@ -64,10 +66,13 @@ class FakeModel:
             fix = [self.fixes.pop(0)] if self.fixes else []
             reply = {"hook": 7, "pull": 7, "ending": 7, "share": 7, "must_fix": fix}
             reply["breaks_rules"] = self.breaks
+            reply["resembles"] = self.resembles.pop(0) if self.resembles else ""
         elif '"caption"' in prompt and "Check this draft" in prompt:
             reply = {"caption": "Would you go in?", "hashtags": ["#a b", "c"], "must_fix": []}
         else:
             reply = {"title": f"Title {len(self.prompts)}", "lines": LINES}
+            if self.words:
+                reply["lines"] = ["word"] * self.words
             if "text message conversation" in prompt:
                 speakers = ("me", "them") * 5
                 reply["lines"] = [{"speaker": s, "text": t} for s, t in zip(speakers, LINES)]
@@ -203,6 +208,76 @@ def test_plans_that_cannot_be_carried_out_are_sent_back(setup, change, message):
         team.check_plan(plan, pipe.config, {"one": 2, "two": 2})
 
 
+def test_two_ideas_are_blended_into_one_story(setup):
+    pipe, model = setup
+    pipe.config.account("one").blend = 0.5
+    with pytest.raises(story.StoryError, match="at least 1 must blend"):
+        team.check_plan(good_plan(), pipe.config, {"one": 2, "two": 2})
+    model.plan["accounts"]["one"]["videos"][0]["blend"] = ["a lost dog", "a haunted lift"]
+    pipe.team.meet(NOW)
+    post = pipe.store.get(pipe.make(pipe.config.account("one")))
+    assert json.loads(post["story"])["blend"] == ["a lost dog", "a haunted lift"]
+    assert any("1. a lost dog\n2. a haunted lift" in p for _, p in model.prompts)
+
+
+def test_a_draft_too_close_to_a_known_story_is_sent_back(setup):
+    pipe, model = setup
+    pipe.team.meet(NOW)
+    model.resembles = ["The Vanishing Hitchhiker"]
+    post = pipe.make(pipe.config.account("one"))
+    assert any("- Too close to The Vanishing Hitchhiker" in p for _, p in model.prompts)
+    assert len(pipe.board.talk(post=post)) == 4
+
+
+@pytest.mark.parametrize("share, count", [(0, 0), (0.5, 4), (1, 8)])
+def test_without_a_team_the_share_of_blends_is_kept(setup, share, count):
+    pipe, _ = setup
+    pipe.config.team = None
+    account = pipe.config.account("one")
+    account.blend = share
+    for _ in range(8):
+        pipe.make(account)
+    made = [json.loads(p["story"]) for p in pipe.store.posts("one")]
+    assert sum(bool(m["blend"]) for m in made) == count
+    assert all(m["blend"][0] != m["blend"][1] for m in made if m["blend"])
+    assert min(Counter((m["area"], m["style"]) for m in made).values()) == 2
+
+
+CAST = {"Marlow": "a tired night clerk", "Ines": "a bus driver"}
+
+
+def test_characters_come_back_and_remember(setup):
+    pipe, model = setup
+    account = pipe.config.account("one")
+    account.characters = dict(CAST)
+    with pytest.raises(story.StoryError, match="character must be Marlow or Ines"):
+        team.check_plan(good_plan(), pipe.config, {"one": 2, "two": 2})
+    for planned in model.plan["accounts"]["one"]["videos"]:
+        planned["character"] = "Marlow"
+    pipe.team.meet(NOW)
+    first = pipe.store.get(pipe.make(account))
+    model.prompts.clear()
+    second = pipe.store.get(pipe.make(account))
+    assert json.loads(second["story"])["character"] == "Marlow"
+    prompt = model.prompts[0][1]
+    assert "a tired night clerk" in prompt and f"- {first['title']} It ended with" in prompt
+
+
+def test_length_is_learned_from_the_accounts_own_videos(setup, monkeypatch):
+    pipe, model = setup
+    pipe.config.team = None
+    account = pipe.config.account("one")
+    account.seconds, account.styles = [61, 90], {"slowburn": account.styles["slowburn"]}
+    low, high = pipe.words(account, "slowburn")
+    assert 61 < low * 0.42 / 1.02 and high * 0.42 / 1.02 < 90  # a slow voice still fits
+    monkeypatch.setattr(model, "words", (low + high) // 2)
+    post = pipe.store.get(pipe.make(account))
+    assert f"{low} to {high} words" in model.prompts[-1][1]
+    monkeypatch.setattr("storyreels.pipeline.video_seconds", lambda _: 45.0)
+    assert pipe.words(account, "slowburn")[0] > high  # it ran short, so ask for more
+    assert "45 seconds long instead of 61 to 90" in pipe._off_length(account, post)
+
+
 def test_trend_feed_is_read():
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, content=FEED))
@@ -244,6 +319,10 @@ def test_scenes_can_jump_to_any_frame(name):
         ("styles: [slowburn], formats: [chat]", "not both"),
         ("areas: [cooking]", "unknown areas cooking"),
         ("schedule: whenever", "schedule must be"),
+        ("blend: 50", "from 0 to 1"),
+        ("seconds: 61", "look like"),
+        ("seconds: [61, 62]", "at least 25%"),
+        ("characters: [Bob]", "name: description"),
     ],
 )
 def test_setting_mistakes_are_explained(tmp_path, line, message):

@@ -138,8 +138,12 @@ def show_plan(pipeline: Pipeline, talk: bool) -> None:
             times = pipeline.post_times(pipeline.config.accounts[name])
             print(f"  posts at {', '.join(times) or 'no set times'}")
         for video in part["videos"]:
-            label = " / ".join(filter(None, (video["area"], video["style"])))
+            label = " / ".join(
+                filter(None, (video["area"], video["style"], video.get("character")))
+            )
             print(f"  [{label}] {video['hook']}\n      {video['premise']}")
+            if video.get("blend"):
+                print(f"      Blended from: {' + '.join(video['blend'])}")
     results = tally(pipeline.store.posts(None, "published"), board.results())
     print("\nResults so far (middle values)" if results else "\nNo results yet")
     for key, row in results.items():
