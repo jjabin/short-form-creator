@@ -721,7 +721,7 @@ function drag(node, begin, move, start) {
   node.addEventListener("pointerdown", event => {
     if (event.button) return;
     event.stopPropagation(); event.preventDefault();
-    flush(); start?.();
+    document.activeElement.blur(); flush(); start?.();
     const from = begin(), x = event.clientX, scale = perSecond;
     let moved = false;
     const onMove = e => { if (moved || Math.abs(e.clientX - x) > 3) { moved = true; move(from, (e.clientX - x) / scale); } };
@@ -863,7 +863,7 @@ $("marks").onpointermove = event => { if (P) $("marks").style.cursor = under(...
 $("marks").onpointerdown = event => {
   const [x, y] = point(event), target = under(x, y);
   if (!target) return;
-  event.preventDefault(); pause(); flush();
+  event.preventDefault(); document.activeElement.blur(); pause(); flush();
   if (target.id) select(target.id); else { tab = "style"; renderTabs(); renderPanel(); }
   const from = {...target.find(P)}, key = "drag" + Date.now();
   const move = e => {

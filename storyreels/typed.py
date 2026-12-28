@@ -194,7 +194,10 @@ RENAME = re.compile(
 def _one(project: dict, text: str) -> Reply | None:
     for pattern, rule in RULES:
         if match := re.fullmatch(pattern, text, re.IGNORECASE):
-            return rule(project, match)
+            ops, note = rule(project, match)
+            if project["format"] == "chat" and ops[0].get("path", "").startswith("captions."):
+                raise EditError("This is a chat video, so it has messages instead of captions.")
+            return ops, note
     return None
 
 

@@ -166,6 +166,12 @@ def test_rewriting_a_line_keeps_every_word(project, library):
     assert changed["speed"] == project["speed"]
 
 
+def test_a_chat_has_no_captions_to_change(library):
+    chat = edit.from_story(make("chat"), ACCOUNT, 1)
+    with pytest.raises(EditError, match="chat video"):
+        typed.quick(chat, "captions bigger", library)
+
+
 def test_half_understood_requests_go_to_the_model(project, library):
     assert typed.quick(project, "captions bigger and make the ending sadder", library) is None
 
