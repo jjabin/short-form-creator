@@ -59,6 +59,9 @@ def project():
 def test_a_story_survives_the_trip_through_a_project():
     made = make("chat")
     made.area, made.blend = "horror", ["a lost dog", "a haunted lift"]
+    made.hashtags, made.character = ["storytime"], "Dana"
+    # A new Story field must be added to edit.py, or saving in the editor would lose it.
+    assert all(vars(made).values()), "give every field a value here"
     assert edit.to_story(edit.from_story(made, ACCOUNT, 1)) == made
 
 

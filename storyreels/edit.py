@@ -22,7 +22,7 @@ from .story import HASHTAG_LIMIT, Line, Story, _clean
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MUSIC_SUFFIXES = {".mp3", ".wav", ".m4a", ".flac", ".ogg"}
-MAX_LINES, MAX_ITEMS = 80, 60
+MAX_LINES, MAX_ITEMS = 500, 60  # only to stop runaway input; far above any three-minute story
 TITLE = "title"
 
 
@@ -93,6 +93,7 @@ def from_story(story: Story, account: Account, seed: int) -> dict:
             "format": story.format,
             "area": story.area,
             "style": story.style,
+            "character": story.character,
             "blend": story.blend,
             "handle": account.handle,
             "contact": story.contact,
@@ -123,6 +124,7 @@ def to_story(project: dict) -> Story:
         hashtags=project["post"]["hashtags"],
         area=project["area"],
         style=project["style"],
+        character=project["character"],
         blend=project["blend"],
     )
 
@@ -288,6 +290,7 @@ def clean(raw: object, library: Library) -> dict:
         "format": fmt,
         "area": str(raw.get("area") or ""),
         "style": str(raw.get("style") or ""),
+        "character": str(raw.get("character") or ""),
         "blend": [str(idea) for idea in blend],
         "handle": str(raw.get("handle") or account.handle)[:40],
         "contact": _clean(raw.get("contact"))[:40] or "Unknown",
