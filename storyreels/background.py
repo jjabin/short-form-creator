@@ -4,6 +4,7 @@ import math
 import random
 import subprocess
 from collections.abc import Iterator
+from itertools import count
 from pathlib import Path
 
 import cv2
@@ -224,4 +225,9 @@ def footage(folder: Path, seed: int) -> Iterator[np.ndarray]:
 def frames(account, seed: int) -> Iterator[np.ndarray]:
     if account.backgrounds:
         return footage(account.backgrounds, seed)
+    if account.scene != "rings":
+        from .scenes import SCENES
+
+        scene = SCENES[account.scene](account.palette, seed)
+        return (scene.at(index) for index in count())
     return Rings(account.palette, seed).frames()

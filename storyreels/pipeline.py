@@ -1,4 +1,6 @@
-"""One pass over every account: finish interrupted posts, post what is due, refill the queue."""
+"""One pass over every account: finish interrupted posts, post what is due, refill the queue.
+
+With a team set up, a pass also collects results and holds the daily planning meeting first."""
 
 import json
 import random
@@ -6,30 +8,46 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import cv2
 import httpx
 
 from . import story as stories
+from .board import Board
 from .config import Account, Config, ConfigError
 from .instagram import Instagram, InstagramError, Uncertain
 from .store import Store
+from .team import Team, TurnedDown
 
 # A slot missed by more than this (computer asleep, for example) is skipped, not posted late.
 LATE_LIMIT = timedelta(hours=2)
 # A post stuck in "publishing" this long belongs to a run that died.
 STALE_SECONDS = 30 * 60
+# Results are read twice a day for two weeks. Instagram itself can be 48 hours behind.
+RESULTS_EVERY = 12 * 60 * 60
+RESULTS_FOR = 14 * 24 * 60 * 60
 
 
-def due_slot(account: Account, now: datetime) -> str | None:
+def due_slot(account: Account, now: datetime, times: list[str] | None = None) -> str | None:
     """The latest posting time that has passed within the late limit, if any."""
+    times = account.post_times if times is None else times
     local = now.astimezone(account.tz)
     due = []
     for day in (local.date() - timedelta(days=1), local.date()):
-        for text in account.post_times:
+        for text in times:
             hour, minute = map(int, text.split(":"))
             slot = datetime(day.year, day.month, day.day, hour, minute, tzinfo=account.tz)
             if timedelta(0) <= now - slot <= LATE_LIMIT:
                 due.append(slot)
     return max(due).strftime("%Y-%m-%d %H:%M") if due else None
+
+
+def video_seconds(video: Path) -> float:
+    capture = cv2.VideoCapture(str(video))
+    try:
+        rate = capture.get(cv2.CAP_PROP_FPS)
+        return round(capture.get(cv2.CAP_PROP_FRAME_COUNT) / rate, 2) if rate else 0.0
+    finally:
+        capture.release()
 
 
 class Pipeline:
@@ -38,10 +56,20 @@ class Pipeline:
     ):
         self.config = config
         self.store = store or Store(config.data_dir / "queue.db")
+        self.board = Board(self.store.db)
         self._writer = writer
         self._render = render
         self._narrator = None
         self._instagram = instagram or Instagram
+
+    @property
+    def writer(self):
+        self._writer = self._writer or stories.Writer()
+        return self._writer
+
+    @property
+    def team(self) -> Team | None:
+        return Team(self.config, self.store, self.writer) if self.config.team else None
 
     # --- Making videos ---
 
@@ -56,15 +84,63 @@ class Pipeline:
 
     def make(self, account: Account, story=None) -> int:
         """Write a story (unless given one), render it and queue it. Returns the post's ID."""
+        idea, talk = None, []
         if story is None:
-            self._writer = self._writer or stories.Writer()
-            made = len(self.store.posts(account.name))
-            fmt = account.formats[made % len(account.formats)]
-            story = self._writer.write(fmt, account.niche, self.store.titles())
+            idea, story, talk = self._write(account)
         output = self.config.data_dir / "videos" / account.name / f"{time.time_ns()}.mp4"
         self._render_video(story, account, output)
         status = "approved" if account.approval == "auto" else "review"
-        return self.store.add(account.name, story, output, status)
+        post_id = self.store.add(account.name, story, output, status)
+        if idea is not None:
+            self.board.use_idea(idea, post_id)
+        for role, text in talk:
+            self.board.say(role, text, post=post_id)
+        return post_id
+
+    def _write(self, account: Account) -> tuple[int | None, stories.Story, list]:
+        """Write the team's next idea, or take the next area and style in turn without one."""
+        team = self.team
+        planned = self.board.next_idea(account.name) if team else None
+        idea_id, idea = planned or (None, {})
+        # The settings may have changed since the plan was made.
+        if idea.get("style") not in account.styles or (
+            account.areas and idea["area"] not in account.areas
+        ):
+            idea_id, idea = None, self._next_in_turn(account)
+        style = account.styles[idea["style"]]
+
+        brief = account.niche
+        if idea["area"]:
+            brief += f"\nThis one is about: {account.areas[idea['area']]}"
+        if style.writing:
+            brief += f"\nStyle: {style.writing}"
+        if idea.get("premise"):
+            brief += f"\nPremise: {idea['premise']}\nTitle to start from: {idea['hook']}"
+            brief += f"\nWhy people would share it: {idea['why']}"
+        if team and team.settings.direction:
+            brief += f"\nThe owner's wishes: {team.settings.direction}"
+        titles = self.store.titles()
+
+        def write(notes: str = "") -> stories.Story:
+            return self.writer.write(style.format, f"{brief}\n\n{notes}".strip(), titles)
+
+        story, talk = write(), []
+        if team:
+            try:
+                story, talk = team.polish(story, account, brief, write)
+            except TurnedDown:
+                if idea_id is not None:
+                    self.board.use_idea(idea_id, 0)  # move on to the next idea next time
+                raise
+        story.area, story.style = idea["area"], idea["style"]
+        return idea_id, story, talk
+
+    def _next_in_turn(self, account: Account) -> dict:
+        made = len(self.store.posts(account.name))
+        styles, areas = list(account.styles), list(account.areas) or [""]
+        # Shift by one each round, so every area meets every style.
+        area = areas[(made + made // len(styles)) % len(areas)]
+        return {"style": styles[made % len(styles)], "area": area}
 
     # --- Publishing ---
 
@@ -129,7 +205,7 @@ class Pipeline:
 
     def tick(self, now: datetime) -> list[str]:
         """Run every account once. A problem on one account never stops the others."""
-        notes = []
+        notes = self._collect_results() + self._meet(now)
         for account in self.config.accounts.values():
             for step in (self.recover, lambda a: self._post_due(a, now), self._refill):
                 try:
@@ -138,9 +214,50 @@ class Pipeline:
                     notes.append(f"{account.name}: problem: {error}")
         return notes
 
+    def _meet(self, now: datetime) -> list[str]:
+        if not self.config.team:
+            return []
+        try:
+            team = self.team
+            return [f"team: new plan. {team.meet(now)['summary']}"] if team.due() else []
+        except Exception as error:  # noqa: BLE001 - the last plan stays in force
+            return [f"team: the meeting failed, so the last plan stays: {error}"]
+
+    def _collect_results(self) -> list[str]:
+        """Read how recent Reels are doing, for the team to learn from."""
+        if not self.config.team:
+            return []
+        notes, known, now = [], self.board.results(), time.time()
+        for account in self.config.accounts.values():
+            for post in self.store.posts(account.name, "published"):
+                checked = known.get(post["id"], {}).get("checked", 0)
+                recent = now - post["updated"] < RESULTS_FOR
+                if not post["media_id"] or not recent or now - checked < RESULTS_EVERY:
+                    continue
+                numbers = {}
+                try:
+                    numbers = self._instagram(*account.credentials()).insights(post["media_id"])
+                    if numbers:
+                        numbers["seconds"] = video_seconds(Path(post["video"]))
+                except (ConfigError, InstagramError, httpx.HTTPError) as error:
+                    notes.append(f"{account.name}: no results for post {post['id']}: {error}")
+                # Also saved after a failure, so that it is not tried again on every pass.
+                self.board.save_result(post["id"], numbers)
+        return notes
+
+    def post_times(self, account: Account) -> list[str]:
+        """The team's posting times where the account lets it choose, otherwise the user's."""
+        if not self.config.team or account.schedule != "team":
+            return account.post_times
+        planned = self.board.plan().get("accounts", {}).get(account.name, {})
+        return planned.get("post_times", account.post_times)[: len(account.post_times)]
+
     def _post_due(self, account: Account, now: datetime) -> list[str]:
-        slot = due_slot(account, now)
+        slot = due_slot(account, now, self.post_times(account))
         if not slot or self.store.slot_used(account.name, slot):
+            return []
+        # When the team moves a time after today's post went out, that must not add another post.
+        if self.store.slots_used(account.name, slot[:10]) >= len(account.post_times):
             return []
         ready = self.store.posts(account.name, "approved")
         if not ready:

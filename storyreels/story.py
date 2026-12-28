@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import httpx
 
 MIN_WORDS, MAX_WORDS = 90, 230
 CAPTION_LIMIT = 2200
-HASHTAG_LIMIT = 8
+HASHTAG_LIMIT = 5  # Instagram's own limit since December 2025
 
 
 class StoryError(Exception):
@@ -31,6 +32,8 @@ class Story:
     caption: str
     contact: str = ""
     hashtags: list[str] = field(default_factory=list)
+    area: str = ""
+    style: str = ""
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
@@ -86,6 +89,8 @@ def parse(raw: dict, check_length: bool = True) -> Story:
         caption=str(raw.get("caption") or title).strip(),
         contact=_clean(raw.get("contact")) or "Unknown",
         hashtags=[tag for tag in tags if tag][:HASHTAG_LIMIT],
+        area=str(raw.get("area") or ""),
+        style=str(raw.get("style") or ""),
     )
 
 
@@ -153,24 +158,31 @@ class Writer:
             prompt += "\n\nAlready used, so pick a clearly different premise:\n- " + "\n- ".join(
                 avoid
             )
-        messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
         used = {title.casefold() for title in avoid}
 
+        def usable(raw: dict) -> Story:
+            story = parse({**raw, "format": fmt})
+            if story.title.casefold() in used:
+                raise StoryError("that title was already used")
+            return story
+
+        return self.ask_json(SYSTEM, prompt, usable, attempts)
+
+    def ask_json(self, system: str, prompt: str, check: Callable, attempts: int = 3):
+        """Ask for a JSON object and return check(object). Problems go back to the model."""
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
         problem = ""
         for _ in range(attempts):
             reply = self._ask(messages)
             try:
                 raw = json.loads(re.sub(r"^\s*```(?:json)?|```\s*$", "", reply))
-                if isinstance(raw, dict):
-                    raw["format"] = fmt
-                story = parse(raw)
-                if story.title.casefold() in used:
-                    raise StoryError("that title was already used")
-                return story
+                if not isinstance(raw, dict):
+                    raise StoryError("the reply is not a JSON object")
+                return check(raw)
             except (json.JSONDecodeError, StoryError) as error:
                 problem = str(error)
                 messages += [
                     {"role": "assistant", "content": reply.strip() or "{}"},
                     {"role": "user", "content": f"Problem: {problem}. Send the full JSON again."},
                 ]
-        raise StoryError(f"no usable story after {attempts} tries: {problem}")
+        raise StoryError(f"no usable reply after {attempts} tries: {problem}")

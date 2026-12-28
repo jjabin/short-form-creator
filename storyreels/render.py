@@ -54,6 +54,7 @@ def _command(voice: Path, music: Path | None, seconds: float, output: Path) -> l
 
 def render(story: Story, account, output: Path, narrator: Narrator, seed: int) -> float:
     """Render a story to `output`. Returns its length in seconds."""
+    account = account.dressed(story.style)
     samples, spoken = narrate(story, account, narrator)
     seconds = len(samples) / RATE
     layers = overlay.build(story, account, spoken)

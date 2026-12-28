@@ -1,0 +1,88 @@
+{
+  "format": "chat",
+  "area": "mystery",
+  "style": "livetexts",
+  "title": "My sister is texting me from the car. I can see the car. It's empty.",
+  "contact": "Mia",
+  "lines": [
+    {
+      "speaker": "them",
+      "text": "Are you coming or not? I'm outside."
+    },
+    {
+      "speaker": "me",
+      "text": "I'm at the window. I see the car."
+    },
+    {
+      "speaker": "them",
+      "text": "Then come down. It's freezing."
+    },
+    {
+      "speaker": "me",
+      "text": "Mia, there's nobody in it."
+    },
+    {
+      "speaker": "them",
+      "text": "Very funny. I'm waving at you."
+    },
+    {
+      "speaker": "me",
+      "text": "The headlights are on. The seat is empty."
+    },
+    {
+      "speaker": "them",
+      "text": "I can see you. Blue sweater."
+    },
+    {
+      "speaker": "me",
+      "text": "I'm wearing the grey one."
+    },
+    {
+      "speaker": "them",
+      "text": "No. You're in the window in the blue sweater."
+    },
+    {
+      "speaker": "me",
+      "text": "Which window?"
+    },
+    {
+      "speaker": "them",
+      "text": "Third floor. On the left."
+    },
+    {
+      "speaker": "me",
+      "text": "Mia, I'm on the right."
+    },
+    {
+      "speaker": "them",
+      "text": "Then who is waving back at me?"
+    },
+    {
+      "speaker": "me",
+      "text": "Lock the doors."
+    },
+    {
+      "speaker": "them",
+      "text": "She just stopped waving."
+    },
+    {
+      "speaker": "me",
+      "text": "What is she doing now?"
+    },
+    {
+      "speaker": "them",
+      "text": "She's pointing at the car."
+    },
+    {
+      "speaker": "them",
+      "text": "At the back seat."
+    }
+  ],
+  "caption": "What would you do first? Fiction, written for this page.",
+  "hashtags": [
+    "textstory",
+    "scarytexts",
+    "mystery",
+    "shortstory"
+  ]
+}

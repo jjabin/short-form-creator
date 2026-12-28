@@ -2,14 +2,38 @@
 data_dir: data          # videos and the queue database
 queue_size: 3           # finished videos to keep ready per account
 
+# The experts who plan every account together, once a day. Delete this block to run without them.
+team:
+  direction: ""         # tell them what you want in your own words, e.g. "funnier, more dating"
+  meet_every_hours: 24
+  rewrites: 2           # how often they can send a story back before it is filmed
+  trends: [US]          # countries whose Google Trends they read
+
+# Topics and styles you can use below. These come built in:
+#   areas:  horror, revenge, family, dating, work, mystery, kindness, scifi
+#   styles: classic, slowburn, rapidfire, rules, verdict, confession (narrated)
+#           texts, wrongnumber, livetexts (chat)
+# Add your own, or change a built-in one by using its name:
+# areas:
+#   roommates: "roommates who are hiding something ridiculous"
+# styles:
+#   bedtime:
+#     format: narrated            # narrated or chat
+#     writing: "A calm bedtime story that turns out to be about the listener."
+#     scene: lanterns             # rings, rain, road or lanterns
+#     speed: 0.95
+#     caption_words: 4            # words on screen at once
+
 accounts:
   nightshift:
     handle: "@nightshift.stories"
-    formats: [narrated]             # narrated, chat, or both in rotation
+    areas: [horror, mystery, scifi]
+    styles: [slowburn, rules, livetexts, classic]
     niche: "short first-person thrillers and creepy night-shift stories with a twist"
     voice: am_michael
     palette: ember                  # ember, ocean, candy or lime
     post_times: ["12:30", "19:00"]
+    schedule: team                  # team: the scheduler may move these times. fixed: it may not
     timezone: America/New_York
     approval: manual                # manual: you approve each video. auto: posts by itself
     instagram:
@@ -18,12 +42,14 @@ accounts:
 
   pettytexts:
     handle: "@petty.texts"
-    formats: [chat, narrated]
+    areas: [revenge, family, dating, work]
+    styles: [texts, rapidfire, verdict, wrongnumber]
     niche: "funny petty revenge and family drama told with comic timing"
     voice: af_heart
     second_voice: am_puck           # the other person in chat videos
     palette: candy
     post_times: ["18:00"]
+    schedule: team
     timezone: America/New_York
     approval: manual
     # backgrounds: assets/backgrounds  # folder of your own clips to use instead of the animation
