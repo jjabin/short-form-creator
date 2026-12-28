@@ -89,6 +89,7 @@ Put your DeepSeek key in `.env` as `LLM_API_KEY`, then:
 ```bash
 storyreels check             # is everything connected?
 storyreels run --watch       # keep queues full and post on schedule
+storyreels edit              # open the video editor in your browser
 storyreels queue             # what is waiting, posted or failed
 storyreels approve 4 5       # allow these to be posted
 storyreels reject 6
@@ -101,6 +102,24 @@ or Task Scheduler. A posting time missed by more than two hours is skipped.
 
 Accounts start with `approval: manual`, so nothing is posted until you approve it. Once you trust the
 output, change it to `approval: auto` and that account runs by itself.
+
+## The editor
+
+`storyreels edit` opens every video that has not been posted yet. It runs on your computer only.
+
+- **Script:** rewrite, split, move, add or delete lines. Only the changed lines are spoken again.
+- **Picture:** drag captions, the title card, text and pictures around on the preview. The preview is
+  drawn by the same code as the finished video.
+- **Timeline:** drag text, clips and sounds to another moment, or drag a gap to change a pause. They
+  stay with their line when earlier lines change.
+- **Typed changes:** type what you want, such as "captions bigger and background darker" or "delete
+  line 4". Common requests are applied at once without a model. Others go to your story model, so
+  they need `LLM_API_KEY`.
+- **Polish:** adds zoom on each line, a progress bar and sound accents in one step.
+
+Edits are kept as you make them. **Save video** renders the new version. An approved video goes back
+to review as soon as you change it, so a half-finished edit is never posted. Undo reaches back to
+when you opened the video.
 
 ## Connect Instagram accounts
 

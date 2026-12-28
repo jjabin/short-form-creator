@@ -9,7 +9,7 @@ import random
 import cv2
 import numpy as np
 
-from .background import FPS, PALETTES, H, W, _gradient
+from .background import FPS, PALETTES, H, Rings, W, _gradient
 
 BITS = 4  # sub-pixel drawing
 ONE = 1 << BITS
@@ -160,4 +160,4 @@ class Lanterns:
         pass
 
 
-SCENES = {"rain": Rain, "road": Road, "lanterns": Lanterns}
+SCENES = {"rings": Rings, "rain": Rain, "road": Road, "lanterns": Lanterns}

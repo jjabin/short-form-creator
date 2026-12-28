@@ -73,6 +73,16 @@ class Store:
             )
         return cursor.rowcount == 1
 
+    def revise(self, post_id: int, story, video: Path) -> bool:
+        """Swap in an edited video for review. False if the post is already going out."""
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE posts SET title = ?, story = ?, video = ?, status = 'review', error = NULL,"
+                " updated = ? WHERE id = ? AND status NOT IN ('publishing', 'published')",
+                (story.title, story.to_json(), str(video), time.time(), post_id),
+            )
+        return cursor.rowcount == 1
+
     def claim(self, post_id: int, slot: str | None) -> bool:
         """Take an approved post for publishing. False if it or its slot is already taken."""
         try:

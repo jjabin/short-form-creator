@@ -1,10 +1,14 @@
-"""What plays behind the story: your own footage, or a generated ball-and-rings animation."""
+"""What plays behind the story: your own footage, or a generated ball-and-rings animation.
 
+Both kinds give any frame by number, so the editor can jump around a video and the export can walk
+through it. Walking forwards is cheap; jumping back starts the source again.
+"""
+
+import json
 import math
 import random
 import subprocess
-from collections.abc import Iterator
-from itertools import count
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -39,6 +43,11 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm"}
 
 
 def _gradient(top, bottom) -> np.ndarray:
+    return _painted_gradient(tuple(top), tuple(bottom)).copy()
+
+
+@lru_cache(maxsize=8)
+def _painted_gradient(top, bottom) -> np.ndarray:
     mix = np.linspace(0, 1, H)[:, None]
     column = np.array(top) * (1 - mix) + np.array(bottom) * mix
     noise = np.random.default_rng(0).uniform(-0.5, 0.5, (H, W, 1))  # hides banding
@@ -58,7 +67,12 @@ class Rings:
     def __init__(self, palette: str, seed: int):
         top, bottom, self.colors = PALETTES[palette]
         self.base = _gradient(top, bottom)
-        self.rng = random.Random(seed)
+        self.seed = seed
+        self._reset()
+
+    def _reset(self) -> None:
+        self.index = -1
+        self.rng = random.Random(self.seed)
         self.made = 0
         self.rings = [self._ring(i) for i in range(self.COUNT)]
         angle = self.rng.uniform(0, math.tau)
@@ -135,7 +149,31 @@ class Rings:
         new["alpha"] = 0.0
         self.rings.append(new)
 
-    def frames(self) -> Iterator[np.ndarray]:
+    def _advance(self) -> None:
+        """Move the animation on by one frame."""
+        self.index += 1
+        for _ in range(self.SUBSTEPS):
+            self._step(1 / FPS / self.SUBSTEPS)
+        self.trail = (self.trail + [tuple(self.pos)])[-16:]
+        self.flash *= 0.8
+        for spark in self.sparks:
+            spark[0] += spark[2] / FPS
+            spark[1] += spark[3] / FPS
+            spark[3] += 500 / FPS
+            spark[4] -= 1.6 / FPS
+        self.sparks = [s for s in self.sparks if s[4] > 0]
+
+    def at(self, index: int) -> np.ndarray:
+        if index < self.index:
+            self._reset()
+        while self.index < index:
+            self._advance()
+        return self._paint()
+
+    def close(self) -> None:
+        pass
+
+    def _paint(self) -> np.ndarray:
         cx, cy = self.CENTER
         bits = 4  # sub-pixel drawing
         one = 1 << bits
@@ -146,88 +184,118 @@ class Rings:
         def shade(color, amount: float):
             return tuple(int(c * amount) for c in color)
 
-        while True:
-            for _ in range(self.SUBSTEPS):
-                self._step(1 / FPS / self.SUBSTEPS)
-            self.trail = (self.trail + [tuple(self.pos)])[-16:]
-            self.flash *= 0.8
+        glow = np.zeros((H // 4, W // 4, 3), np.uint8)
+        frame = self.base.copy()
+        for i, ring in enumerate(self.rings):
+            level = ring["alpha"] * (1.0 - 0.09 * i)
+            width = 11 + round(5 * self.flash) if i == 0 else 9
+            radius = ring["radius"]
+            start = math.degrees(ring["angle"] + self.GAP / 2)
+            stop = start + 360 - math.degrees(self.GAP)
+            color = shade(ring["color"], level)
+            axes = (round(radius * one), round(radius * one))
+            cv2.ellipse(frame, point(0, 0), axes, 0, start, stop, color, width, cv2.LINE_AA, bits)
+            small = (round(radius / 4), round(radius / 4))
+            middle = (round(cx / 4), round(cy / 4))
+            cv2.ellipse(glow, middle, small, 0, start, stop, shade(color, 0.6), 4)
 
-            glow = np.zeros((H // 4, W // 4, 3), np.uint8)
-            frame = self.base.copy()
-            for i, ring in enumerate(self.rings):
-                level = ring["alpha"] * (1.0 - 0.09 * i)
-                width = 11 + round(5 * self.flash) if i == 0 else 9
-                radius = ring["radius"]
-                start = math.degrees(ring["angle"] + self.GAP / 2)
-                stop = start + 360 - math.degrees(self.GAP)
-                color = shade(ring["color"], level)
-                axes = (round(radius * one), round(radius * one))
-                cv2.ellipse(
-                    frame, point(0, 0), axes, 0, start, stop, color, width, cv2.LINE_AA, bits
-                )
-                small = (round(radius / 4), round(radius / 4))
-                middle = (round(cx / 4), round(cy / 4))
-                cv2.ellipse(glow, middle, small, 0, start, stop, shade(color, 0.6), 4)
+        for x, y, _, _, life, color in self.sparks:
+            cv2.circle(
+                frame,
+                point(x, y),
+                round(7 * life * one),
+                shade(color, life),
+                -1,
+                cv2.LINE_AA,
+                bits,
+            )
 
-            for spark in self.sparks:
-                spark[0] += spark[2] / FPS
-                spark[1] += spark[3] / FPS
-                spark[3] += 500 / FPS
-                spark[4] -= 1.6 / FPS
-            self.sparks = [s for s in self.sparks if s[4] > 0]
-            for x, y, _, _, life, color in self.sparks:
-                cv2.circle(
-                    frame,
-                    point(x, y),
-                    round(7 * life * one),
-                    shade(color, life),
-                    -1,
-                    cv2.LINE_AA,
-                    bits,
-                )
+        hot = self.rings[0]["color"]
+        for i, (x, y) in enumerate(self.trail):
+            age = (i + 1) / len(self.trail)
+            size = round(self.BALL * age * one)
+            cv2.circle(frame, point(x, y), size, shade(hot, age * 0.55), -1, cv2.LINE_AA, bits)
+        ball = point(*self.pos)
+        cv2.circle(frame, ball, round(self.BALL * one), (255, 255, 255), -1, cv2.LINE_AA, bits)
+        spot = (round((cx + self.pos[0]) / 4), round((cy + self.pos[1]) / 4))
+        cv2.circle(glow, spot, 11, hot, -1)
 
-            hot = self.rings[0]["color"]
-            for i, (x, y) in enumerate(self.trail):
-                age = (i + 1) / len(self.trail)
-                size = round(self.BALL * age * one)
-                cv2.circle(frame, point(x, y), size, shade(hot, age * 0.55), -1, cv2.LINE_AA, bits)
-            ball = point(*self.pos)
-            cv2.circle(frame, ball, round(self.BALL * one), (255, 255, 255), -1, cv2.LINE_AA, bits)
-            spot = (round((cx + self.pos[0]) / 4), round((cy + self.pos[1]) / 4))
-            cv2.circle(glow, spot, 11, hot, -1)
-
-            glow = cv2.resize(cv2.GaussianBlur(glow, (0, 0), 9), (W, H))
-            yield cv2.add(frame, glow)
+        glow = cv2.resize(cv2.GaussianBlur(glow, (0, 0), 9), (W, H))
+        return cv2.add(frame, glow)
 
 
-def footage(folder: Path, seed: int) -> Iterator[np.ndarray]:
-    """Loop one of the user's own clips, cropped to fill the frame."""
-    clips = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_SUFFIXES)
-    if not clips:
-        raise FileNotFoundError(f"No video files in {folder}")
-    clip = random.Random(seed).choice(clips)
+class Clip:
+    """One of the user's own clips as frames of a fixed size. Loops, or holds its last frame."""
+
+    def __init__(self, path: Path, width: int = W, height: int = H, loop: bool = True):
+        self.path, self.size, self.loop = path, (width, height), loop
+        self.seconds = duration(path)
+        self.process = None
+        self.index = -1
+        self.frame: np.ndarray | None = None
+
+    def _open(self, index: int) -> None:
+        self.close()
+        width, height = self.size
+        start = index / FPS
+        if self.loop:
+            start %= self.seconds
+        else:
+            start = min(start, max(0.0, self.seconds - 2 / FPS))
+        crop = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+        crop += f",fps={FPS}"
+        command = [
+            "ffmpeg", "-v", "error", "-stream_loop", "-1" if self.loop else "0",
+            "-ss", f"{start:.3f}", "-i", str(self.path), "-an",
+            "-vf", crop,
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ]  # fmt: skip
+        self.process = subprocess.Popen(command, stdout=subprocess.PIPE)
+        self.index = index - 1
+        self.frame = None
+
+    def at(self, index: int) -> np.ndarray:
+        if self.process is None or index < self.index or index > self.index + FPS:
+            self._open(index)
+        width, height = self.size
+        while self.index < index:
+            data = self.process.stdout.read(width * height * 3)
+            if len(data) == width * height * 3:
+                self.frame = np.frombuffer(data, np.uint8).reshape(height, width, 3)
+            elif self.loop or self.frame is None:
+                raise RuntimeError(f"Could not read video frames from {self.path}")
+            self.index += 1
+        return self.frame.copy()
+
+    def close(self) -> None:
+        if self.process:
+            self.process.kill()
+            self.process.stdout.close()
+            self.process.wait()
+            self.process = None
+
+
+def probe(path: Path) -> dict:
     command = [
-        "ffmpeg", "-v", "error", "-stream_loop", "-1", "-i", str(clip), "-an",
-        "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS}",
-        "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "json",
+        "-show_entries", "stream=width,height:format=duration", str(path),
     ]  # fmt: skip
-    process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise RuntimeError(f"Could not read {path}: {result.stderr.strip()[:200]}")
+    return json.loads(result.stdout)
+
+
+def duration(path: Path) -> float:
     try:
-        while len(data := process.stdout.read(W * H * 3)) == W * H * 3:
-            yield np.frombuffer(data, np.uint8).reshape(H, W, 3).copy()
-        raise RuntimeError(f"Could not read video frames from {clip}")
-    finally:
-        process.kill()
-        process.stdout.close()
-        process.wait()
+        return max(float(probe(path)["format"]["duration"]), 1 / FPS)
+    except (KeyError, ValueError):
+        raise RuntimeError(f"Could not read the length of {path}") from None
 
 
-def frames(account, seed: int) -> Iterator[np.ndarray]:
-    if account.backgrounds:
-        return footage(account.backgrounds, seed)
-    if account.scene != "rings":
-        from .scenes import SCENES
-
-        scene = SCENES[account.scene](account.palette, seed)
-        return (scene.at(index) for index in count())
-    return Rings(account.palette, seed).frames()
+def pick(folder: Path | None, suffixes: set[str], seed: int) -> Path | None:
+    """The file a seed chooses from a folder."""
+    if not folder:
+        return None
+    files = sorted(p for p in folder.iterdir() if p.suffix.lower() in suffixes)
+    return random.Random(seed).choice(files) if files else None

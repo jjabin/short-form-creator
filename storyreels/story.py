@@ -133,6 +133,7 @@ class Writer:
         self.base_url = os.environ.get("LLM_BASE_URL", "").strip() or "https://api.deepseek.com"
         self.model = os.environ.get("LLM_MODEL", "").strip() or "deepseek-flash"
         self.key = os.environ.get("LLM_API_KEY", "").strip()
+        self.options: dict = {}  # extra settings for the request
         self.client = client or httpx.Client(timeout=300)
 
     def _ask(self, messages: list[dict]) -> str:
@@ -145,6 +146,7 @@ class Writer:
                 "model": self.model,
                 "messages": messages,
                 "response_format": {"type": "json_object"},
+                **self.options,
             },
         )
         if response.is_error:

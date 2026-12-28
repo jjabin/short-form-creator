@@ -11,6 +11,7 @@ from pathlib import Path
 import cv2
 import httpx
 
+from . import edit
 from . import story as stories
 from .board import Board
 from .config import Account, Config, ConfigError
@@ -73,14 +74,16 @@ class Pipeline:
 
     # --- Making videos ---
 
-    def _render_video(self, story, account: Account, output: Path) -> None:
+    def _render_video(self, story, account: Account, output: Path, seed: int) -> None:
         if self._render:
             self._render(story, account, output)
             return
         from . import render, voice
 
-        self._narrator = self._narrator or voice.Narrator()
-        render.render(story, account, output, self._narrator, seed=random.randrange(1 << 30))
+        # Keeping the spoken lines lets the editor open this video without speaking it again.
+        folder = self.config.data_dir / "voice"
+        self._narrator = self._narrator or voice.CachedNarrator(folder)
+        render.render(story, account, output, self._narrator, seed)
 
     def make(self, account: Account, story=None) -> int:
         """Write a story (unless given one), render it and queue it. Returns the post's ID."""
@@ -88,9 +91,12 @@ class Pipeline:
         if story is None:
             idea, story, talk = self._write(account)
         output = self.config.data_dir / "videos" / account.name / f"{time.time_ns()}.mp4"
-        self._render_video(story, account, output)
+        seed = random.randrange(1 << 30)
+        self._render_video(story, account, output, seed)
         status = "approved" if account.approval == "auto" else "review"
         post_id = self.store.add(account.name, story, output, status)
+        project = edit.from_story(story, account, seed)
+        edit.save(self.config.data_dir, post_id, project, exported=project)
         if idea is not None:
             self.board.use_idea(idea, post_id)
         for role, text in talk:

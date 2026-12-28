@@ -1,4 +1,4 @@
-"""Command line: storyreels make | queue | approve | reject | retry | publish | run | meet | plan | check"""
+"""Command line for making, editing, approving and posting videos. Run storyreels --help."""
 
 import argparse
 import shutil
@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
-from . import config, story, voice
+from . import config, story, studio, voice
 from .instagram import Instagram, InstagramError, Uncertain
 from .pipeline import Pipeline
 from .team import NAMES, tally
@@ -36,6 +36,11 @@ def parser() -> argparse.ArgumentParser:
         commands.add_parser(name, help=text).add_argument("ids", nargs="+", type=int)
 
     commands.add_parser("publish", help="post one approved video now").add_argument("id", type=int)
+
+    editor = commands.add_parser("edit", help="open the video editor in your browser")
+    editor.add_argument("id", nargs="?", type=int, help="open this post straight away")
+    editor.add_argument("--port", type=int, default=8765)
+    editor.add_argument("--no-browser", action="store_true", help="only print the address")
 
     run = commands.add_parser("run", help="post what is due and refill every queue")
     run.add_argument("--watch", action="store_true", help="keep running, checking every 5 minutes")
@@ -110,6 +115,10 @@ def run(args: argparse.Namespace) -> int:
     cfg = config.load(args.config)
     if args.command == "check":
         return 0 if check(cfg) else 1
+
+    if args.command == "edit":
+        studio.serve(cfg, args.port, args.id, not args.no_browser)
+        return 0
 
     pipeline = Pipeline(cfg)
     store = pipeline.store
