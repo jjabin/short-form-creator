@@ -73,6 +73,16 @@ class Store:
             )
         return cursor.rowcount == 1
 
+    def revise(self, post_id: int, story, video: Path) -> bool:
+        """Swap in an edited video for review. False if the post is already going out."""
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE posts SET title = ?, story = ?, video = ?, status = 'review', error = NULL,"
+                " updated = ? WHERE id = ? AND status NOT IN ('publishing', 'published')",
+                (story.title, story.to_json(), str(video), time.time(), post_id),
+            )
+        return cursor.rowcount == 1
+
     def claim(self, post_id: int, slot: str | None) -> bool:
         """Take an approved post for publishing. False if it or its slot is already taken."""
         try:
@@ -89,6 +99,10 @@ class Store:
     def slot_used(self, account: str, slot: str) -> bool:
         query = "SELECT 1 FROM posts WHERE account = ? AND slot = ?"
         return self.db.execute(query, (account, slot)).fetchone() is not None
+
+    def slots_used(self, account: str, day: str) -> int:
+        query = "SELECT COUNT(*) FROM posts WHERE account = ? AND slot LIKE ?"
+        return self.db.execute(query, (account, f"{day}%")).fetchone()[0]
 
     def titles(self, limit: int = 60) -> list[str]:
         """Recent titles on every account, so no two accounts tell the same story."""

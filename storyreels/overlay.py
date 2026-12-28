@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .background import FPS, PALETTES, W
+from .background import FPS, W
 from .voice import Spoken, Word
 
 FONTS = Path(__file__).parent / "fonts"
@@ -78,8 +78,11 @@ def group_words(words: list[Word], max_words: int = 3, max_chars: int = 16) -> l
     return groups
 
 
-def caption_image(words: list[str], active: int, color: tuple[int, int, int]) -> np.ndarray:
-    size, stroke, pad = 104, 11, 24
+@lru_cache(maxsize=48)
+def caption_image(
+    words: tuple[str, ...], active: int, color: tuple[int, int, int], size: int = 104
+) -> np.ndarray:
+    stroke, pad = max(4, round(size * 0.106)), 24
     text = " ".join(words)
     while font("ExtraBold", size).getlength(text) > W - 150 and size > 40:
         size -= 4
@@ -104,23 +107,34 @@ def caption_image(words: list[str], active: int, color: tuple[int, int, int]) ->
 
 
 class Captions:
-    """Two or three words at a time, with the spoken one highlighted."""
+    """A few words at a time, with the spoken one highlighted."""
 
-    def __init__(self, spoken: list[Spoken], color: tuple[int, int, int], y: int = CAPTION_Y):
-        self.y = y
-        self.events = []  # start, end, image, whether it opens a new group
-        groups = [group for line in spoken for group in group_words(line.words)]
+    def __init__(
+        self,
+        spoken: list[Spoken],
+        color: tuple[int, int, int],
+        y: int = CAPTION_Y,
+        size: int = 104,
+        words: int = 3,
+        upper: bool = False,
+    ):
+        self.y, self.color, self.size = y, color, size
+        self.events = []  # start, end, the words, which one is spoken
+        # Smaller letters and larger groups leave room for more characters.
+        chars = max(16, round(16 * words / 3 * 104 / size))
+        groups = [group for line in spoken for group in group_words(line.words, words, chars)]
         for g, group in enumerate(groups):
-            texts = [word.text for word in group]
+            texts = tuple(w.text.upper() if upper else w.text for w in group)
             upcoming = groups[g + 1][0].start if g + 1 < len(groups) else group[-1].end + 0.6
             for i, word in enumerate(group):
                 end = group[i + 1].start if i + 1 < len(group) else min(upcoming, word.end + 0.6)
-                self.events.append((word.start, end, caption_image(texts, i, color), i == 0))
+                self.events.append((word.start, end, texts, i))
 
     def draw(self, frame: np.ndarray, t: float) -> None:
-        for start, end, image, opens in self.events:
+        for start, end, texts, active in self.events:
             if start <= t < end:
-                grow = ease_out((t - start) * FPS / 4) if opens else 1.0
+                grow = ease_out((t - start) * FPS / 4) if active == 0 else 1.0
+                image = caption_image(texts, active, self.color, self.size)
                 image = _scaled(image, 0.82 + 0.18 * grow)
                 h, w = image.shape[:2]
                 blend(frame, image, (W - w) // 2, self.y - h // 2)
@@ -170,8 +184,9 @@ def hook_card(title: str, handle: str, color: tuple[int, int, int]) -> np.ndarra
 class HookCard:
     """The title, shown as a post while it is read out."""
 
-    def __init__(self, title: Spoken, handle: str, color):
+    def __init__(self, title: Spoken, handle: str, color, y: int = CAPTION_Y):
         self.image = hook_card(title.text, handle, color)
+        self.y = y
         self.end = title.end + 0.25
 
     def draw(self, frame: np.ndarray, t: float) -> None:
@@ -180,7 +195,61 @@ class HookCard:
         # The first frame is also the cover, so the card is there from the start.
         opacity = min(1.0, (self.end - t) / 0.15)
         h, w = self.image.shape[:2]
-        blend(frame, self.image, (W - w) // 2, CAPTION_Y - h // 2, opacity)
+        blend(frame, self.image, (W - w) // 2, self.y - h // 2, opacity)
+
+
+# --- Things placed by hand in the editor ------------------------------------------------------
+
+
+class Sticker:
+    """A piece of text that pops in, plain with an outline or on a colored label."""
+
+    def __init__(self, text: str, start: float, end: float, x: int, y: int, size: int, color, box):
+        self.start, self.end, self.x, self.y = start, end, x, y
+        self.image = self._image(text, size, color, box)
+
+    @staticmethod
+    def _image(text: str, size: int, color, box: bool) -> np.ndarray:
+        face, step = font("ExtraBold", size), round(size * 1.22)
+        lines = wrap(text, face, W - 140)
+        pad = round(size * 0.45)
+        width = int(max(face.getlength(line) for line in lines)) + 2 * pad
+        height = step * len(lines) + 2 * round(pad * 0.6)
+        bright = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2] > 140
+        ink = (color if not box else (14, 14, 20) if bright else (255, 255, 255)) + (255,)
+
+        def panel(draw):
+            if box:
+                corners = (0, 0, width * 2 - 1, height * 2 - 1)
+                draw.rounded_rectangle(corners, round(size * 0.7), (*color, 255))
+
+        image = Image.fromarray(_smooth((width, height), panel))
+        draw = ImageDraw.Draw(image)
+        outline = {} if box else {"stroke_width": max(3, size // 10), "stroke_fill": (8, 8, 12)}
+        for i, line in enumerate(lines):
+            at = (width / 2, height / 2 + step * (i - (len(lines) - 1) / 2))
+            draw.text(at, line, ink, face, "mm", **outline)
+        return np.asarray(image)
+
+    def draw(self, frame: np.ndarray, t: float) -> None:
+        if self.start <= t < self.end:
+            image = _scaled(self.image, 0.7 + 0.3 * ease_out((t - self.start) * FPS / 5))
+            h, w = image.shape[:2]
+            blend(frame, image, self.x - w // 2, self.y - h // 2, min(1, (self.end - t) / 0.12))
+
+
+class Progress:
+    """A thin bar along the top that fills as the story plays."""
+
+    HEIGHT = 10
+
+    def __init__(self, seconds: float, color: tuple[int, int, int]):
+        self.seconds, self.color = seconds, color
+
+    def draw(self, frame: np.ndarray, t: float) -> None:
+        bar = frame[: self.HEIGHT]
+        bar[:] = bar // 3
+        bar[:, : round(W * min(t / self.seconds, 1))] = self.color
 
 
 # --- Chat window ------------------------------------------------------------------------------
@@ -281,13 +350,3 @@ class Chat:
         if enter == 1.0:
             self.settled = (last, image)
         return image
-
-
-def build(story, account, spoken: list[Spoken]) -> list:
-    """The layers for a story, in drawing order."""
-    color = PALETTES[account.palette][2][0]
-    highlight = PALETTES[account.palette][2][2]
-    card = HookCard(spoken[0], account.handle, color)
-    if story.format == "chat":
-        return [Chat(story.contact, spoken, color), card]
-    return [Captions(spoken[1:], highlight), card]

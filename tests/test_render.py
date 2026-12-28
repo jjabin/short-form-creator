@@ -1,7 +1,7 @@
 import json
 import shutil
 import subprocess
-from itertools import islice, pairwise
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -77,7 +77,6 @@ def test_own_footage_is_cropped_and_looped(tmp_path):
     clip = tmp_path / "clip.mp4"
     source = "testsrc=size=320x180:rate=30:duration=0.2"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, str(clip)], check=True)
-    account = Account("a", "@a", "n", backgrounds=tmp_path)
-    frames = background.frames(account, 1)
-    assert {f.shape for f in islice(frames, 12)} == {(1920, 1080, 3)}
-    frames.close()
+    source = background.Clip(clip)
+    assert {source.at(i).shape for i in range(12)} == {(1920, 1080, 3)}
+    source.close()

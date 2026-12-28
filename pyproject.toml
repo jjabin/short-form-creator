@@ -29,6 +29,7 @@ storyreels = "storyreels.cli:main"
 packages = ["storyreels", "storyreels.fonts"]
 
 [tool.setuptools.package-data]
+storyreels = ["studio.html"]
 "storyreels.fonts" = ["*.ttf", "OFL.txt"]
 
 [tool.ruff]
